@@ -11,6 +11,7 @@ import {
   Plus,
   Scale,
   Settings2,
+  Sparkles,
   Trophy
 } from 'lucide-react';
 import * as React from 'react';
@@ -24,6 +25,7 @@ import {
   startWorkoutFromTemplate,
   updateSettings
 } from '@/db/repositories';
+import { ProgramPresetsModal } from '@/features/program/ProgramPresetsModal';
 import { BodyMeasurementModal } from '@/features/settings/BodyMeasurementModal';
 import { useAppStore } from '@/stores/appStore';
 import { computeGeneralAnalytics } from '@/utils/analytics';
@@ -47,6 +49,7 @@ export function HomePage() {
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [showTemplatePicker, setShowTemplatePicker] = React.useState(false);
+  const [showPresetsModal, setShowPresetsModal] = React.useState(false);
   const [showBodyModal, setShowBodyModal] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
 
@@ -281,26 +284,37 @@ export function HomePage() {
               </div>
             </CardHeader>
 
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="space-y-2">
               <Button
                 variant="primary"
                 size="lg"
-                className="flex-1"
+                className="w-full"
                 disabled={starting || Boolean(activeSession)}
                 onClick={() => void handleStartAdHocWorkout()}
               >
                 <Play className="h-5 w-5" aria-hidden="true" />
                 {activeSession ? 'Сначала завершите текущую' : 'Свободная тренировка'}
               </Button>
-              <Button
-                variant="secondary"
-                size="lg"
-                className="flex-1"
-                onClick={() => navigate('/program')}
-              >
-                <Plus className="h-5 w-5" aria-hidden="true" />
-                Создать программу
-              </Button>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  className="w-full"
+                  onClick={() => setShowPresetsModal(true)}
+                >
+                  <Sparkles className="h-5 w-5" aria-hidden="true" />
+                  Выбрать пресет
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  className="w-full"
+                  onClick={() => navigate('/program')}
+                >
+                  <Plus className="h-5 w-5" aria-hidden="true" />
+                  Создать программу
+                </Button>
+              </div>
             </div>
           </>
         )}
@@ -604,7 +618,7 @@ export function HomePage() {
               </div>
             );
           })}
-          <div className="border-t border-[var(--border-subtle)] pt-2">
+          <div className="border-t border-[var(--border-subtle)] pt-2 flex flex-col gap-2">
             <Button
               variant="secondary"
               size="md"
@@ -615,9 +629,28 @@ export function HomePage() {
               <Play className="h-4 w-4" aria-hidden="true" />
               Свободная тренировка (без шаблона)
             </Button>
+            <Button
+              variant="ghost"
+              size="md"
+              className="w-full"
+              onClick={() => {
+                setShowTemplatePicker(false);
+                setShowPresetsModal(true);
+              }}
+            >
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              Готовые программы (пресеты)
+            </Button>
           </div>
         </div>
       </ModalDialog>
+
+      <ProgramPresetsModal
+        open={showPresetsModal}
+        onClose={() => setShowPresetsModal(false)}
+        hasExistingTemplates={templates.length > 0}
+        exercises={exercises}
+      />
 
       <BodyMeasurementModal open={showBodyModal} onClose={() => setShowBodyModal(false)} />
     </div>

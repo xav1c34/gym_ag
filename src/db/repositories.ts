@@ -21,6 +21,7 @@ import {
   type WorkoutSession,
   type WorkoutTemplate
 } from '@/types';
+import { PROGRAM_PRESETS } from '@/data/program';
 import { backupPayloadSchema } from '@/utils/validation';
 import {
   CURRENT_SCHEMA_VERSION,
@@ -164,6 +165,94 @@ export async function deleteTemplate(
       });
     }
   });
+}
+
+export async function applyProgramPreset(
+  presetId: string,
+  mode: 'replace' | 'append' = 'replace',
+  targetDb: GymTrackDatabase = db
+): Promise<WorkoutTemplate[]> {
+  const preset = PROGRAM_PRESETS.find((p) => p.id === presetId);
+  if (!preset) {
+    throw new Error('Пресет программы не найден');
+  }
+
+  await ensureDatabaseSeeded(targetDb);
+
+  return targetDb.transaction(
+    'rw',
+    targetDb.exercises,
+    targetDb.workoutTemplates,
+    targetDb.settings,
+    async () => {
+      const exercises = await targetDb.exercises.toArray();
+      const seedKeyToId = new Map<string, string>();
+      for (const ex of exercises) {
+        if (ex.seedKey) {
+          seedKeyToId.set(ex.seedKey, ex.id);
+        }
+      }
+
+      const existingTemplates = await getAllTemplates(targetDb);
+      const startOrder =
+        mode === 'replace'
+          ? 0
+          : existingTemplates.reduce((acc, t) => Math.max(acc, t.cycleOrder), -1) + 1;
+
+      if (mode === 'replace') {
+        await targetDb.workoutTemplates.clear();
+      }
+
+      const nowIso = new Date().toISOString();
+      const createdTemplates: WorkoutTemplate[] = preset.days.map((day, idx) => ({
+        id: createId(),
+        seedKey: mode === 'replace' ? day.seedKey : undefined,
+        name: day.name,
+        description: day.description,
+        cycleOrder: startOrder + idx,
+        scheduledDays: [...day.scheduledDays],
+        exercises: day.exercises
+          .map((item, exIdx) => {
+            const resolvedId = seedKeyToId.get(item.exerciseSeedKey);
+            if (!resolvedId) return null;
+            return {
+              id: createId(),
+              exerciseId: resolvedId,
+              order: exIdx,
+              targetSets: item.targetSets,
+              minReps: item.minReps,
+              maxReps: item.maxReps,
+              restSeconds: item.restSeconds,
+              targetRir: item.targetRir
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null),
+        createdAt: nowIso,
+        updatedAt: nowIso
+      }));
+
+      if (createdTemplates.length > 0) {
+        await targetDb.workoutTemplates.bulkAdd(createdTemplates);
+      }
+
+      const settings = await targetDb.settings.get('app-settings');
+      if (settings) {
+        if (mode === 'replace') {
+          await targetDb.settings.update('app-settings', {
+            currentTemplateId: createdTemplates[0]?.id ?? null,
+            weeklyWorkoutGoal: preset.daysPerWeek,
+            workoutSchedule: [...preset.schedule]
+          });
+        } else if (!settings.currentTemplateId && createdTemplates[0]) {
+          await targetDb.settings.update('app-settings', {
+            currentTemplateId: createdTemplates[0].id
+          });
+        }
+      }
+
+      return createdTemplates;
+    }
+  );
 }
 
 export async function getSettings(targetDb: GymTrackDatabase = db): Promise<AppSettings> {

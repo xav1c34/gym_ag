@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { GymTrackDatabase } from '@/db/database';
 import {
   addExerciseToActiveSession,
+  applyProgramPreset,
   completeWorkoutSession,
   createTemplate,
   exportBackupPayload,
@@ -30,7 +31,7 @@ afterEach(async () => {
 });
 
 describe('IndexedDB seeding, custom cycle, free workout, and backup lifecycle', () => {
-  it('seeds 70 exercises, zero templates, and neutral settings without duplicates', async () => {
+  it('seeds 110 exercises, zero templates, and neutral settings without duplicates', async () => {
     const testDb = createTestDb('seed');
     await ensureDatabaseSeeded(testDb);
     await ensureDatabaseSeeded(testDb);
@@ -39,7 +40,7 @@ describe('IndexedDB seeding, custom cycle, free workout, and backup lifecycle', 
     const tplCount = await testDb.workoutTemplates.count();
     const settings = await testDb.settings.get('app-settings');
 
-    expect(exCount).toBe(70);
+    expect(exCount).toBe(110);
     expect(tplCount).toBe(0);
     expect(settings?.legPressBaseWeight).toBe(0);
     expect(settings?.workoutSchedule).toEqual([]);
@@ -226,11 +227,33 @@ describe('IndexedDB seeding, custom cycle, free workout, and backup lifecycle', 
     await fullResetDatabase(testDb);
     expect(await testDb.workoutSessions.count()).toBe(0);
     expect(await testDb.workoutTemplates.count()).toBe(0);
-    expect(await testDb.exercises.count()).toBe(70);
+    expect(await testDb.exercises.count()).toBe(110);
 
     await importBackupPayload(validation.payload!, 'replace', testDb);
     expect(await testDb.workoutSessions.count()).toBe(1);
     expect(await testDb.workoutTemplates.count()).toBe(1);
-    expect(await testDb.exercises.count()).toBe(70);
+    expect(await testDb.exercises.count()).toBe(110);
+  });
+
+  it('applies Full Body A/B/C and other program presets in replace and append modes', async () => {
+    const testDb = createTestDb('presets');
+    await ensureDatabaseSeeded(testDb);
+
+    const createdAbc = await applyProgramPreset('fullbody-abc', 'replace', testDb);
+    expect(createdAbc).toHaveLength(3);
+    expect(createdAbc.map((t) => t.name)).toEqual(['Тренировка A', 'Тренировка B', 'Тренировка C']);
+    expect(createdAbc[0]!.exercises).toHaveLength(8);
+    expect(createdAbc[1]!.exercises).toHaveLength(7);
+    expect(createdAbc[2]!.exercises).toHaveLength(8);
+
+    const settingsAfterReplace = await testDb.settings.get('app-settings');
+    expect(settingsAfterReplace?.currentTemplateId).toBe(createdAbc[0]!.id);
+    expect(settingsAfterReplace?.weeklyWorkoutGoal).toBe(3);
+    expect(settingsAfterReplace?.workoutSchedule).toEqual([1, 3, 5]);
+
+    const appended = await applyProgramPreset('fullbody-ab-minimal', 'append', testDb);
+    expect(appended).toHaveLength(2);
+    expect(await testDb.workoutTemplates.count()).toBe(5);
+    expect((await testDb.settings.get('app-settings'))?.currentTemplateId).toBe(createdAbc[0]!.id);
   });
 });

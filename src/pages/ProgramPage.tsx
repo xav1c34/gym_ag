@@ -8,6 +8,7 @@ import {
   Edit3,
   Plus,
   Search,
+  Sparkles,
   Trash2
 } from 'lucide-react';
 import * as React from 'react';
@@ -32,6 +33,7 @@ import {
   saveTemplate,
   updateExercise
 } from '@/db/repositories';
+import { ProgramPresetsModal } from '@/features/program/ProgramPresetsModal';
 import { useAppStore } from '@/stores/appStore';
 import type {
   EquipmentType,
@@ -66,6 +68,7 @@ export function ProgramPage() {
   // Program state
   const [editingTemplate, setEditingTemplate] = React.useState<WorkoutTemplate | null>(null);
   const [showCreateDayModal, setShowCreateDayModal] = React.useState(false);
+  const [showPresetsModal, setShowPresetsModal] = React.useState(false);
   const [newDayName, setNewDayName] = React.useState('');
   const [newDayDesc, setNewDayDesc] = React.useState('');
   const [exercisePickerTarget, setExercisePickerTarget] = React.useState<{
@@ -276,13 +279,19 @@ export function ProgramPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex items-center justify-between gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold tracking-tight">Программа и база</h1>
         {tab === 'program' ? (
-          <Button variant="primary" size="sm" onClick={() => setShowCreateDayModal(true)}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Новый день
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button variant="secondary" size="sm" onClick={() => setShowPresetsModal(true)}>
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              Пресеты
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setShowCreateDayModal(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Новый день
+            </Button>
+          </div>
         ) : (
           <Button variant="primary" size="sm" onClick={openNewExerciseForm}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -325,10 +334,14 @@ export function ProgramPage() {
             <Card className="space-y-3 py-6 text-center">
               <CardTitle>Программа ещё не создана</CardTitle>
               <p className="text-xs text-[var(--text-secondary)]">
-                Добавьте свои тренировочные дни (например, «Верх / Низ», «Тяни / Толкай / Ноги» или «Full Body»), либо используйте свободную тренировку с главного экрана.
+                Выберите готовую программу (Full Body A/B/C, Верх/Низ, PPL и др.) или соберите свои тренировочные дни с нуля.
               </p>
-              <div className="pt-1">
-                <Button variant="primary" onClick={() => setShowCreateDayModal(true)}>
+              <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-center">
+                <Button variant="primary" onClick={() => setShowPresetsModal(true)}>
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  Выбрать готовый пресет
+                </Button>
+                <Button variant="secondary" onClick={() => setShowCreateDayModal(true)}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   Создать тренировочный день
                 </Button>
@@ -1103,6 +1116,13 @@ export function ProgramPage() {
           </div>
         </form>
       </ModalDialog>
+
+      <ProgramPresetsModal
+        open={showPresetsModal}
+        onClose={() => setShowPresetsModal(false)}
+        hasExistingTemplates={templates.length > 0}
+        exercises={exercises}
+      />
     </div>
   );
 }

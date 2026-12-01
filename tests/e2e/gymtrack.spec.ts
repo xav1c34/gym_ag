@@ -252,8 +252,8 @@ test.describe('GymTrack PWA End-to-End', () => {
 
   test('filters expanded exercise library by muscle and equipment cleanly', async ({ page }) => {
     await page.goto('/program');
-    await page.getByRole('button', { name: 'Упражнения (70)' }).click();
-    await expect(page.getByText('Найдено: 70')).toBeVisible();
+    await page.getByRole('button', { name: 'Упражнения (110)' }).click();
+    await expect(page.getByText('Найдено: 110')).toBeVisible();
 
     await page.getByLabel('Фильтр по мышечной группе').selectOption('back');
     await page.getByLabel('Фильтр по оборудованию').selectOption('machine');
@@ -323,5 +323,23 @@ test.describe('GymTrack PWA End-to-End', () => {
 
     await saveBtn.click();
     await expect(page.getByRole('heading', { name: 'Длинный день', exact: true })).toBeVisible();
+  });
+
+  test('allows selecting Full Body A/B/C and other program presets in one tap', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Выбрать пресет' }).click();
+    await expect(page.getByRole('heading', { name: 'Готовые программы (пресеты)' })).toBeVisible();
+
+    const fullBodyCard = page.getByRole('region', { name: 'Full Body A / B / C' });
+    await expect(fullBodyCard).toBeVisible();
+    await fullBodyCard.getByRole('button', { name: 'Выбрать программу' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Тренировка A' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Начать тренировку' })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Программа' }).click();
+    await expect(page.getByRole('heading', { name: 'Тренировка A' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Тренировка B' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Тренировка C' })).toBeVisible();
   });
 });

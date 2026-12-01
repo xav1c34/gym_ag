@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SEED_EXERCISES } from '@/data/exercises';
+import { PROGRAM_PRESETS } from '@/data/program';
 import type { Exercise, ExerciseSet, WorkoutSession, WorkoutTemplate } from '@/types';
 import { calculateEpley1RM, calculateSetTonnage } from '@/utils/metrics';
 import { computeActualMuscleVolume, computePlannedProgramMuscleVolume } from '@/utils/muscleVolume';
@@ -443,5 +444,82 @@ describe('Personal records isolation across machine variants', () => {
       priorComparableSets: [s1, s2]
     });
     expect(newPr.some((r) => r.kind === 'max_weight')).toBe(true);
+  });
+});
+
+describe('Program presets and 110-exercise library integrity', () => {
+  it('resolves all preset exercise keys and matches Full Body A/B/C weekly volume', () => {
+    const keys = new Set(SEED_EXERCISES.map((e) => e.seedKey));
+    expect(SEED_EXERCISES).toHaveLength(110);
+    expect(keys.size).toBe(110);
+    expect(PROGRAM_PRESETS.length).toBeGreaterThanOrEqual(6);
+
+    for (const preset of PROGRAM_PRESETS) {
+      for (const day of preset.days) {
+        for (const item of day.exercises) {
+          expect(keys.has(item.exerciseSeedKey)).toBe(true);
+        }
+      }
+    }
+
+    const exercises: Exercise[] = SEED_EXERCISES.map((bp) => ({
+      id: bp.seedKey,
+      seedKey: bp.seedKey,
+      name: bp.name,
+      primaryMuscles: bp.primaryMuscles,
+      secondaryMuscles: bp.secondaryMuscles,
+      equipment: bp.equipment,
+      movementType: bp.movementType,
+      unilateral: bp.unilateral,
+      weightMode: bp.weightMode,
+      equipmentBaseWeight: bp.equipmentBaseWeight,
+      weightIncrement: bp.weightIncrement,
+      recommendedRepRange: bp.recommendedRepRange,
+      instructions: bp.instructions,
+      commonMistakes: bp.commonMistakes,
+      defaultRestSeconds: bp.defaultRestSeconds,
+      alternativeExerciseIds: [],
+      archived: false,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z'
+    }));
+
+    const fullBodyAbc = PROGRAM_PRESETS.find((p) => p.id === 'fullbody-abc')!;
+    expect(fullBodyAbc).toBeDefined();
+
+    const templates: WorkoutTemplate[] = fullBodyAbc.days.map((day, dIdx) => ({
+      id: day.seedKey,
+      seedKey: day.seedKey,
+      name: day.name,
+      description: day.description,
+      cycleOrder: dIdx,
+      scheduledDays: day.scheduledDays,
+      exercises: day.exercises.map((item, idx) => ({
+        id: `${day.seedKey}-${idx}`,
+        exerciseId: item.exerciseSeedKey,
+        order: idx,
+        targetSets: item.targetSets,
+        minReps: item.minReps,
+        maxReps: item.maxReps,
+        restSeconds: item.restSeconds,
+        targetRir: item.targetRir
+      })),
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z'
+    }));
+
+    const planned = computePlannedProgramMuscleVolume(templates, exercises);
+    const byMuscle = Object.fromEntries(planned.map((m) => [m.muscle, m.directSets]));
+
+    expect(byMuscle.chest).toBe(9);
+    expect(byMuscle.back).toBe(9);
+    expect(byMuscle.quads).toBe(8);
+    expect(byMuscle.hamstrings).toBe(7);
+    expect(byMuscle.side_delts).toBe(4);
+    expect(byMuscle.rear_delts).toBe(2);
+    expect(byMuscle.biceps).toBe(4);
+    expect(byMuscle.triceps).toBe(4);
+    expect(byMuscle.abs).toBe(4);
+    expect(byMuscle.calves).toBe(4);
   });
 });

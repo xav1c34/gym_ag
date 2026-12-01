@@ -711,6 +711,101 @@ export const SEED_EXERCISES: SeedExerciseBlueprint[] = [
     defaultRestSeconds: 90,
     alternativeSeedKeys: ['pec-deck-fly', 'cable-crossover-low-to-high', 'incline-dumbbell-press-30']
   },
+  {
+    seedKey: 'decline-smith-press',
+    name: 'Жим в Смите на скамье с обратным наклоном',
+    primaryMuscles: ['chest'],
+    secondaryMuscles: ['triceps', 'front_delts'],
+    equipment: 'smith',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 12 },
+    instructions:
+      'Установите скамью под небольшим обратным наклоном (-15°…-20°) и закрепите ноги в упорах. Опускайте гриф к нижней границе грудных, сохраняя локти под ~45° к корпусу.',
+    commonMistakes:
+      'Слишком крутой обратный наклон, увод грифа к шее, неконтролируемый отбив внизу.',
+    defaultRestSeconds: 180,
+    alternativeSeedKeys: ['dips', 'hammer-chest-press', 'smith-flat-bench-press']
+  },
+  {
+    seedKey: 'machine-chest-press',
+    name: 'Жим от груди в блочном тренажёре сидя',
+    primaryMuscles: ['chest'],
+    secondaryMuscles: ['front_delts', 'triceps'],
+    equipment: 'machine',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 15 },
+    instructions:
+      'Отрегулируйте сиденье так, чтобы рукоятки находились на уровне середины груди. Прижмите лопатки и таз к спинке, выжимайте вперёд без вывода плеч вверх.',
+    commonMistakes:
+      'Слишком высокое сиденье с задиранием плеч к ушам, отрыв грудного отдела и лопаток в конце жима.',
+    defaultRestSeconds: 150,
+    alternativeSeedKeys: ['hammer-chest-press', 'smith-flat-bench-press', 'flat-dumbbell-press']
+  },
+  {
+    seedKey: 'cable-flat-chest-press',
+    name: 'Жим в кроссовере на горизонтальном уровне',
+    primaryMuscles: ['chest'],
+    secondaryMuscles: ['front_delts', 'triceps'],
+    equipment: 'cable',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 10, max: 15 },
+    instructions:
+      'Установите блоки на уровне плеч/груди и шагните в выпад для устойчивости (или используйте скамью). Выжимайте рукоятки вперёд, слегка сводя кисти вместе по дуге в конце амплитуды.',
+    commonMistakes:
+      'Отрыв корпуса вперёд за весом в негативной фазе, провал плеч вперёд.',
+    defaultRestSeconds: 120,
+    alternativeSeedKeys: ['cable-crossover-low-to-high', 'machine-chest-press', 'flat-dumbbell-press']
+  },
+  {
+    seedKey: 'single-arm-cable-chest-fly',
+    name: 'Сведение одной рукой в кроссовере',
+    primaryMuscles: ['chest'],
+    secondaryMuscles: ['front_delts'],
+    equipment: 'cable',
+    movementType: 'isolation',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 1.25,
+    recommendedRepRange: { min: 10, max: 15 },
+    instructions:
+      'Свободной рукой держитесь за стойку тренажёра, слегка развернув корпус от рабочего блока. Сводите руку немного за среднюю линию груди для максимального сокращения грудной мышцы.',
+    commonMistakes:
+      'Скручивание всем корпусом вслед за рукой, сильное сгибание локтя.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['pec-deck-fly', 'cable-crossover-low-to-high', 'cable-crossover-high-to-low']
+  },
+  {
+    seedKey: 'push-ups-weighted',
+    name: 'Отжимания от пола / с отягощением',
+    primaryMuscles: ['chest'],
+    secondaryMuscles: ['front_delts', 'triceps', 'abs'],
+    equipment: 'bodyweight',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'bodyweight_plus_added',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 20 },
+    instructions:
+      'Удерживайте жёсткую планку от макушки до пяток (пресс и ягодицы напряжены). Опускайтесь грудью почти до пола с локтями под ~45° к корпусу и мощно выталкивайте себя вверх.',
+    commonMistakes:
+      'Провал поясницы, поднятый вверх таз, частичная амплитуда без касания нижней точки.',
+    defaultRestSeconds: 120,
+    alternativeSeedKeys: ['dips', 'flat-dumbbell-press', 'machine-chest-press']
+  },
 
   // =========================================================================
   // СПИНА (Back) — широчайшие и середина спины
@@ -847,6 +942,120 @@ export const SEED_EXERCISES: SeedExerciseBlueprint[] = [
       'Тяга с опущенными вниз локтями, наклон назад всем телом, слишком большой вес.',
     defaultRestSeconds: 90,
     alternativeSeedKeys: ['reverse-cable-fly', 'reverse-pec-deck', 'incline-dumbbell-rear-delt-fly']
+  },
+  {
+    seedKey: 'close-grip-lat-pulldown',
+    name: 'Вертикальная тяга узким обратным / нейтральным хватом',
+    primaryMuscles: ['back'],
+    secondaryMuscles: ['biceps', 'rear_delts'],
+    equipment: 'cable',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 12 },
+    instructions:
+      'Возьмите V-рукоятку или прямую рукоять узким хватом на ширине плеч. Опустите плечи вниз и тяните локти вдоль корпуса к нижней части груди, избегая сильного отклонения назад.',
+    commonMistakes:
+      'Перетягивание бицепсами с задиранием плеч и округлением грудного отдела наверху.',
+    defaultRestSeconds: 150,
+    alternativeSeedKeys: ['lat-pulldown', 'neutral-grip-lat-pulldown', 'pull-ups']
+  },
+  {
+    seedKey: 'single-arm-hammer-row',
+    name: 'Тяга одной рукой в хаммере (изолатеральная)',
+    primaryMuscles: ['back'],
+    secondaryMuscles: ['biceps', 'rear_delts'],
+    equipment: 'hammer',
+    movementType: 'compound',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 12 },
+    instructions:
+      'Упритесь грудью в подушку или слегка разверните корпус, удерживаясь свободной рукой за раму. Тяните локоть назад к бедру, полностью растягивая широчайшую в передней точке.',
+    commonMistakes:
+      'Чрезмерное скручивание позвоночника, короткая амплитуда без растяжения лопатки.',
+    defaultRestSeconds: 120,
+    alternativeSeedKeys: ['hammer-iso-lateral-row', 'dumbbell-one-arm-row', 'seated-cable-row']
+  },
+  {
+    seedKey: 'wide-grip-seated-cable-row',
+    name: 'Горизонтальная тяга широким хватом к груди',
+    primaryMuscles: ['back'],
+    secondaryMuscles: ['rear_delts', 'biceps'],
+    equipment: 'cable',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 15 },
+    instructions:
+      'Возьмитесь за длинную рукоять широким хватом, отводя локти примерно под 45–60° от корпуса. Тяните рукоять к нижней груди, акцентируя ромбовидные и среднюю трапецию.',
+    commonMistakes:
+      'Подъём плеч к ушам вместо сведения лопаток к центру спины, раскачка поясницей.',
+    defaultRestSeconds: 150,
+    alternativeSeedKeys: ['chest-supported-tbar-row', 'chest-supported-dumbbell-row', 'seated-cable-row']
+  },
+  {
+    seedKey: 'rack-pull',
+    name: 'Частичная становая тяга с плинтов / в раме (Rack Pull)',
+    primaryMuscles: ['back'],
+    secondaryMuscles: ['glutes', 'hamstrings'],
+    equipment: 'barbell',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 5,
+    recommendedRepRange: { min: 5, max: 10 },
+    instructions:
+      'Установите ограничители чуть ниже или на уровне коленей. Сведите широчайшие, зафиксируйте нейтральный позвоночник и мощно выпрямитесь за счёт таза и мышц спины.',
+    commonMistakes:
+      'Старт с округлённой поясницей, избыточный переразгиб спины назад в верхней точке.',
+    defaultRestSeconds: 180,
+    alternativeSeedKeys: ['conventional-deadlift', 'barbell-bent-over-row', 'barbell-shrugs']
+  },
+  {
+    seedKey: 'barbell-shrugs',
+    name: 'Шраги со штангой стоя',
+    primaryMuscles: ['back'],
+    secondaryMuscles: [],
+    equipment: 'barbell',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 5,
+    recommendedRepRange: { min: 10, max: 15 },
+    instructions:
+      'Держите штангу на прямых руках чуть шире бёдер. Поднимайте плечи строго вверх и немного назад (к затылку) с 1-секундной паузой на пике и подконтрольным опусканием.',
+    commonMistakes:
+      'Круговые вращения плечами, сгибание рук в локтях, пружинистая раскачка ногами.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['dumbbell-shrugs', 'cable-face-pull', 'rack-pull']
+  },
+  {
+    seedKey: 'dumbbell-shrugs',
+    name: 'Шраги с гантелями',
+    primaryMuscles: ['back'],
+    secondaryMuscles: [],
+    equipment: 'dumbbell',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2,
+    recommendedRepRange: { min: 10, max: 20 },
+    instructions:
+      'Слегка наклоните корпус вперёд (~10°), чтобы гантели свободно висели по бокам. Поднимайте плечи вверх по направлению трапеций без вращательных движений.',
+    commonMistakes:
+      'Чрезмерно большой вес с микро-амплитудой и подгибом локтей.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['barbell-shrugs', 'chest-supported-dumbbell-row']
   },
 
   // =========================================================================
@@ -1042,6 +1251,215 @@ export const SEED_EXERCISES: SeedExerciseBlueprint[] = [
     defaultRestSeconds: 120,
     alternativeSeedKeys: ['hip-thrust-machine-or-barbell', 'back-extension', 'smith-romanian-deadlift']
   },
+  {
+    seedKey: 'front-squat',
+    name: 'Фронтальные приседания со штангой',
+    primaryMuscles: ['quads'],
+    secondaryMuscles: ['glutes', 'abs', 'back'],
+    equipment: 'barbell',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 5, max: 10 },
+    instructions:
+      'Положите гриф на передние пучки дельт, высоко удерживая локти вперёд (или перекрёстный хват). Садитесь вертикально вниз с максимальным сгибанием коленей для акцента на квадрицепс.',
+    commonMistakes:
+      'Опускание локтей вниз с округлением грудного отдела, завал коленей внутрь, отрыв пяток.',
+    defaultRestSeconds: 180,
+    alternativeSeedKeys: ['hack-squat', 'barbell-back-squat', 'goblet-squat']
+  },
+  {
+    seedKey: 'goblet-squat',
+    name: 'Гоблет-приседания с гантелью',
+    primaryMuscles: ['quads'],
+    secondaryMuscles: ['glutes', 'abs'],
+    equipment: 'dumbbell',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2,
+    recommendedRepRange: { min: 8, max: 15 },
+    instructions:
+      'Удерживайте гантель вертикально обеими ладонями у груди, прижав локти. Приседайте глубоко между бедёр, удерживая корпус почти вертикально и равномерную опору на всю стопу.',
+    commonMistakes:
+      'Отведение гантели от груди вперёд, округление поясницы в нижней точке («клевок тазом»).',
+    defaultRestSeconds: 120,
+    alternativeSeedKeys: ['front-squat', 'leg-press', 'smith-squat']
+  },
+  {
+    seedKey: 'sissy-squat-bench',
+    name: 'Сисси-приседания в станке / у опоры',
+    primaryMuscles: ['quads'],
+    secondaryMuscles: [],
+    equipment: 'bodyweight',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'bodyweight_plus_added',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 10, max: 18 },
+    instructions:
+      'Зафиксируйте голени в станке (или держитесь рукой за стойку) и выводите колени далеко вперёд, сохраняя таз и корпус в одной прямой линии для изолированного растяжения квадрицепсов.',
+    commonMistakes:
+      'Сгибание в тазобедренном суставе назад (превращается в обычный присед с потерей растяжения).',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['leg-extension-machine', 'hack-squat', 'pendulum-squat']
+  },
+  {
+    seedKey: 'step-ups-dumbbell',
+    name: 'Зашагивания на тумбу с гантелями',
+    primaryMuscles: ['quads'],
+    secondaryMuscles: ['glutes'],
+    equipment: 'dumbbell',
+    movementType: 'compound',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2,
+    recommendedRepRange: { min: 8, max: 14 },
+    instructions:
+      'Поставьте рабочую ногу на устойчивую тумбу/скамью (угол в колене ~90°). Поднимайтесь строго усилием верхней ноги без отталкивания нижней ногой от пола и плавно опускайтесь за 2 секунды.',
+    commonMistakes:
+      'Сильный толчок задней ногой от пола, завал рабочего колена внутрь.',
+    defaultRestSeconds: 120,
+    alternativeSeedKeys: ['bulgarian-split-squat', 'walking-lunges-dumbbell', 'leg-press']
+  },
+  {
+    seedKey: 'single-leg-extension',
+    name: 'Разгибание одной ноги в тренажёре',
+    primaryMuscles: ['quads'],
+    secondaryMuscles: [],
+    equipment: 'machine',
+    movementType: 'isolation',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 10, max: 16 },
+    instructions:
+      'Отрегулируйте спинку и валик, прижмите таз к сиденью. Разгибайте каждую ногу по очереди, устраняя асимметрию силы и удерживая пиковое сокращение на 1 секунду вверху.',
+    commonMistakes:
+      'Рывки и подбросы таза вверх, слишком быстрое опускание валика.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['leg-extension-machine', 'sissy-squat-bench', 'leg-press']
+  },
+  {
+    seedKey: 'conventional-deadlift',
+    name: 'Классическая становая тяга со штангой',
+    primaryMuscles: ['hamstrings', 'glutes'],
+    secondaryMuscles: ['back', 'quads'],
+    equipment: 'barbell',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 5,
+    recommendedRepRange: { min: 4, max: 8 },
+    instructions:
+      'Стопы на ширине таза под грифом, хват чуть шире голеней. Перед съёмом создайте натяжение в спине («выберите люфт» грифа), оттолкнитесь ногами от пола и ведите штангу вплотную к телу.',
+    commonMistakes:
+      'Резкий рывок с округлённой поясницей, ранний подъём таза, отведение штанги далеко от голеней.',
+    defaultRestSeconds: 210,
+    alternativeSeedKeys: ['sumo-deadlift', 'barbell-romanian-deadlift', 'rack-pull']
+  },
+  {
+    seedKey: 'sumo-deadlift',
+    name: 'Становая тяга в стиле сумо',
+    primaryMuscles: ['glutes', 'quads'],
+    secondaryMuscles: ['hamstrings', 'back'],
+    equipment: 'barbell',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 5,
+    recommendedRepRange: { min: 4, max: 8 },
+    instructions:
+      'Широкая постановка ног с разворотом носков на ~35–45°, руки вертикально вниз. Раскройте колени в линию стоп, держите грудь высоко и выталкивайте пол ногами.',
+    commonMistakes:
+      'Сведение коленей внутрь, посадка с округлённой спиной и слишком вертикальный старт за счёт одних рук.',
+    defaultRestSeconds: 210,
+    alternativeSeedKeys: ['conventional-deadlift', 'hip-thrust-machine-or-barbell', 'barbell-romanian-deadlift']
+  },
+  {
+    seedKey: 'single-leg-rdl-dumbbell',
+    name: 'Румынская тяга на одной ноге с гантелью',
+    primaryMuscles: ['hamstrings', 'glutes'],
+    secondaryMuscles: ['abs', 'back'],
+    equipment: 'dumbbell',
+    movementType: 'compound',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2,
+    recommendedRepRange: { min: 8, max: 14 },
+    instructions:
+      'Опираясь на одну слегка согнутую ногу (свободная рука может слегка придерживаться за стойку для стабильности), отводите таз назад и опускайте гантель вдоль опорной голени до натяжения задней поверхности.',
+    commonMistakes:
+      'Разворот таза в сторону от пола (раскрытие бедра), округление поясницы.',
+    defaultRestSeconds: 120,
+    alternativeSeedKeys: ['dumbbell-romanian-deadlift', 'smith-romanian-deadlift', 'cable-single-leg-curl']
+  },
+  {
+    seedKey: 'hip-abduction-machine',
+    name: 'Отведение бедра в тренажёре сидя',
+    primaryMuscles: ['glutes'],
+    secondaryMuscles: [],
+    equipment: 'machine',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 12, max: 20 },
+    instructions:
+      'Сядьте ровно или слегка наклоните корпус вперёд (придерживаясь за боковые ручки). Разводите бёдра в стороны усилием средних и больших ягодичных мышц, задерживаясь на 1 секунду в крайней точке.',
+    commonMistakes:
+      'Резкое схлопывание пластин без контроля возврата, сильные рывки корпусом.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['cable-glute-kickback', 'hip-thrust-machine-or-barbell', 'bulgarian-split-squat']
+  },
+  {
+    seedKey: 'cable-glute-kickback',
+    name: 'Отведение ноги назад в нижнем блоке',
+    primaryMuscles: ['glutes'],
+    secondaryMuscles: ['hamstrings'],
+    equipment: 'cable',
+    movementType: 'isolation',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 1.25,
+    recommendedRepRange: { min: 12, max: 18 },
+    instructions:
+      'Закрепите манжету на щиколотке, слегка наклонитесь вперёд с опорой руками на стойку. Отводите ногу назад и немного в диагональ (~20°) исключительно за счёт ягодицы, не прогибая поясницу.',
+    commonMistakes:
+      'Мах поясницей с глубоким прогибом в нижней части спины, сильное сгибание-разгибание колена.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['hip-abduction-machine', 'hip-thrust-machine-or-barbell', 'cable-pull-through']
+  },
+  {
+    seedKey: 'glute-ham-raise',
+    name: 'Подъёмы корпуса в GHD / тренажёре бицепса бедра',
+    primaryMuscles: ['hamstrings'],
+    secondaryMuscles: ['glutes', 'back'],
+    equipment: 'bodyweight',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'bodyweight_plus_added',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 6, max: 12 },
+    instructions:
+      'Зафиксируйте стопы у пластины так, чтобы колени упирались чуть позади середины подушки. Подконтрольно опускайтесь вперёд и возвращайтесь за счёт сгибания коленей и сжатия ягодиц.',
+    commonMistakes:
+      'Перелом в пояснице вместо единой жёсткой линии таза и спины.',
+    defaultRestSeconds: 120,
+    alternativeSeedKeys: ['leg-curl-machine', 'seated-leg-curl-machine', 'back-extension']
+  },
 
   // =========================================================================
   // ПЛЕЧИ / ДЕЛЬТЫ (Shoulders)
@@ -1160,6 +1578,120 @@ export const SEED_EXERCISES: SeedExerciseBlueprint[] = [
     defaultRestSeconds: 90,
     alternativeSeedKeys: ['reverse-cable-fly', 'reverse-pec-deck', 'cable-face-pull']
   },
+  {
+    seedKey: 'arnold-press',
+    name: 'Жим Арнольда сидя с гантелями',
+    primaryMuscles: ['front_delts', 'side_delts'],
+    secondaryMuscles: ['triceps'],
+    equipment: 'dumbbell',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2,
+    recommendedRepRange: { min: 8, max: 12 },
+    instructions:
+      'Начните с гантелями перед грудью ладонями к себе. Во время выжимания вверх плавно разворачивайте кисти наружу и выводите локти в плоскость лопаток, не соударяя гантели наверху.',
+    commonMistakes:
+      'Резкий прогиб поясницы, излишне широкий разворот в самом низу амплитуды.',
+    defaultRestSeconds: 150,
+    alternativeSeedKeys: ['seated-dumbbell-shoulder-press', 'machine-shoulder-press', 'smith-overhead-press']
+  },
+  {
+    seedKey: 'machine-shoulder-press',
+    name: 'Жим вверх в тренажёре на плечи',
+    primaryMuscles: ['front_delts'],
+    secondaryMuscles: ['side_delts', 'triceps'],
+    equipment: 'machine',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 14 },
+    instructions:
+      'Настройте сиденье так, чтобы старт рукояток был на уровне ушей/верхней части плеч. Прижмите поясницу к спинке и жмите вверх без выключения локтей в удар.',
+    commonMistakes:
+      'Подъём плеч к ушам в верхней точке, отрыв спины от опоры.',
+    defaultRestSeconds: 150,
+    alternativeSeedKeys: ['hammer-shoulder-press', 'smith-overhead-press', 'seated-dumbbell-shoulder-press']
+  },
+  {
+    seedKey: 'hammer-shoulder-press',
+    name: 'Жим вверх в хаммере на плечи',
+    primaryMuscles: ['front_delts'],
+    secondaryMuscles: ['side_delts', 'triceps'],
+    equipment: 'hammer',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 12 },
+    instructions:
+      'Движение по фиксированной естественной дуге хаммера защищает плечевой сустав. Опускайте рукоятки до лёгкого касания ограничителей или уровня подбородка.',
+    commonMistakes:
+      'Слишком низкое сиденье, вынуждающее заламывать запястья и локти.',
+    defaultRestSeconds: 150,
+    alternativeSeedKeys: ['machine-shoulder-press', 'smith-overhead-press', 'arnold-press']
+  },
+  {
+    seedKey: 'front-raise-cable-or-plate',
+    name: 'Подъёмы перед собой в нижнем блоке / с диском',
+    primaryMuscles: ['front_delts'],
+    secondaryMuscles: ['side_delts'],
+    equipment: 'cable',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 1.25,
+    recommendedRepRange: { min: 12, max: 18 },
+    instructions:
+      'Стойте спиной к нижнему блоку с канатом (или держите диск перед бёдрами). Поднимайте почти прямые руки перед собой до уровня плеч или чуть выше без закидывания спины.',
+    commonMistakes:
+      'Сильная раскачка корпусом на старте, подъём выше горизонта за счёт трапеций.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['seated-dumbbell-shoulder-press', 'arnold-press', 'lateral-raise']
+  },
+  {
+    seedKey: 'lean-away-cable-lateral-raise',
+    name: 'Отведение руки в блоке с наклоном от опоры',
+    primaryMuscles: ['side_delts'],
+    secondaryMuscles: [],
+    equipment: 'cable',
+    movementType: 'isolation',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 1.25,
+    recommendedRepRange: { min: 12, max: 20 },
+    instructions:
+      'Удерживайтесь свободной рукой за раму блока и отклоните корпус в сторону рабочей руки. Отводите руку через сторону до параллели полу, сохраняя постоянное натяжение троса в нижней точке.',
+    commonMistakes:
+      'Тяга локтем назад вместо плоскости лопатки, подъём трапецией.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['cable-lateral-raise-behind-back', 'machine-lateral-raise', 'lateral-raise']
+  },
+  {
+    seedKey: 'barbell-upright-row',
+    name: 'Протяжка к груди со штангой широким хватом',
+    primaryMuscles: ['side_delts'],
+    secondaryMuscles: ['rear_delts', 'biceps'],
+    equipment: 'barbell',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 10, max: 15 },
+    instructions:
+      'Широкий хват (шире плеч) бережёт плечевые суставы и прицельно нагружает среднюю дельту. Тяните локти строго вверх до уровня плеч, удерживая гриф близко к груди.',
+    commonMistakes:
+      'Слишком узкий хват (риск импинджмента плеча), опускание локтей ниже кистей.',
+    defaultRestSeconds: 120,
+    alternativeSeedKeys: ['lateral-raise', 'machine-lateral-raise', 'lean-away-cable-lateral-raise']
+  },
 
   // =========================================================================
   // БИЦЕПС (Biceps)
@@ -1240,6 +1772,82 @@ export const SEED_EXERCISES: SeedExerciseBlueprint[] = [
     defaultRestSeconds: 90,
     alternativeSeedKeys: ['cable-biceps-curl-v', 'bayesian-cable-curl', 'incline-dumbbell-biceps-curl']
   },
+  {
+    seedKey: 'ez-bar-curl',
+    name: 'Сгибания рук со штангой / EZ-грифом стоя',
+    primaryMuscles: ['biceps'],
+    secondaryMuscles: [],
+    equipment: 'barbell',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 12 },
+    instructions:
+      'Прижмите локти к бокам, напрягите пресс и ягодицы. Сгибайте руки плавно без забрасывания поясницей и опускайте штангу за 2–3 секунды до почти полного выпрямления.',
+    commonMistakes:
+      'Раскачка корпусом, сильный вывод локтей вперёд, бросок грифа вниз.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['cable-biceps-curl-v', 'dumbbell-biceps-curl', 'ez-bar-preacher-curl']
+  },
+  {
+    seedKey: 'concentration-curl',
+    name: 'Концентрированное сгибание с гантелью сидя',
+    primaryMuscles: ['biceps'],
+    secondaryMuscles: [],
+    equipment: 'dumbbell',
+    movementType: 'isolation',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 1,
+    recommendedRepRange: { min: 10, max: 15 },
+    instructions:
+      'Сядьте на край скамьи, уприте трицепс рабочей руки во внутреннюю поверхность бедра. Сгибайте руку с супинацией мизинца к себе и короткой паузой наверху.',
+    commonMistakes:
+      'Помощь плечом, поворот корпуса вверх во время подъёма гантели.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['bayesian-cable-curl', 'ez-bar-preacher-curl', 'machine-preacher-curl']
+  },
+  {
+    seedKey: 'cable-rope-hammer-curl',
+    name: '«Молотки» на нижнем блоке с канатом',
+    primaryMuscles: ['biceps'],
+    secondaryMuscles: [],
+    equipment: 'cable',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 10, max: 15 },
+    instructions:
+      'Держите канат нейтральным хватом (большие пальцы вверх) и сгибайте руки без смещения локтей. Трос блока поддерживает нагрузку на брахиалис и предплечье по всей амплитуде.',
+    commonMistakes:
+      'Наклон корпуса назад, отведение локтей далеко в стороны.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['dumbbell-hammer-curl', 'cable-biceps-curl-v', 'ez-bar-curl']
+  },
+  {
+    seedKey: 'machine-preacher-curl',
+    name: 'Сгибания на бицепс в тренажёре (Скотт)',
+    primaryMuscles: ['biceps'],
+    secondaryMuscles: [],
+    equipment: 'machine',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 15 },
+    instructions:
+      'Отрегулируйте сиденье так, чтобы подмышки плотно лежали на краю пюпитра. Разгибайте руки подконтрольно без удара стека, сохраняя постоянное напряжение в бицепсе.',
+    commonMistakes:
+      'Приподнимание таза с сиденья, слишком резкий старт рывком.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['ez-bar-preacher-curl', 'cable-biceps-curl-v', 'bayesian-cable-curl']
+  },
 
   // =========================================================================
   // ТРИЦЕПС (Triceps)
@@ -1319,6 +1927,82 @@ export const SEED_EXERCISES: SeedExerciseBlueprint[] = [
       'Помощь плечами и корпусом, сгибание локтей слишком высоко с потерей напряжения.',
     defaultRestSeconds: 90,
     alternativeSeedKeys: ['cable-triceps-pushdown-v', 'cable-overhead-triceps-extension', 'french-press']
+  },
+  {
+    seedKey: 'dumbbell-skullcrusher',
+    name: 'Французский жим с гантелями лёжа',
+    primaryMuscles: ['triceps'],
+    secondaryMuscles: [],
+    equipment: 'dumbbell',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2,
+    recommendedRepRange: { min: 10, max: 15 },
+    instructions:
+      'Отклоните плечи немного за голову (~10–15°) от вертикали, чтобы сохранялось натяжение длинной головки трицепса. Опускайте гантели по бокам головы и разгибайте предплечья вверх.',
+    commonMistakes:
+      'Разведение локтей в стороны, возврат рук строго перпендикулярно полу со снятием нагрузки.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['french-press', 'cable-overhead-triceps-extension', 'dumbbell-overhead-triceps-extension']
+  },
+  {
+    seedKey: 'single-arm-cable-pushdown',
+    name: 'Разгибание одной руки на верхнем блоке',
+    primaryMuscles: ['triceps'],
+    secondaryMuscles: [],
+    equipment: 'cable',
+    movementType: 'isolation',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 1.25,
+    recommendedRepRange: { min: 10, max: 16 },
+    instructions:
+      'Возьмите D-рукоятку (или край троса без ручки) одной рукой. Прижмите локоть к корпусу и полностью разгибайте руку вниз, устраняя дисбаланс между левым и правым трицепсом.',
+    commonMistakes:
+      'Подъём плеча вверх, разворот корпуса при дожиме нижней точки.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['cable-triceps-pushdown-v', 'cable-triceps-pushdown-rope', 'cable-katana-extension']
+  },
+  {
+    seedKey: 'cable-katana-extension',
+    name: 'Перекрёстные разгибания на трицепс в кроссовере (Katana)',
+    primaryMuscles: ['triceps'],
+    secondaryMuscles: [],
+    equipment: 'cable',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 1.25,
+    recommendedRepRange: { min: 10, max: 15 },
+    instructions:
+      'Возьмите оба верхних/средних троса за спиной крест-накрест (как извлечение мечей). Слегка наклонитесь вперёд и разгибайте руки вверх и в диагональ с мощным растяжением длинной головки.',
+    commonMistakes:
+      'Слишком большой вес, смещающий нагрузку на широчайшие и плечи.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['cable-overhead-triceps-extension', 'dumbbell-overhead-triceps-extension', 'single-arm-cable-pushdown']
+  },
+  {
+    seedKey: 'dip-machine',
+    name: 'Жим книзу на трицепс в тренажёре (имитация брусьев)',
+    primaryMuscles: ['triceps'],
+    secondaryMuscles: ['chest', 'front_delts'],
+    equipment: 'machine',
+    movementType: 'compound',
+    unilateral: false,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 8, max: 14 },
+    instructions:
+      'Прижмите спину к спинке, выберите узкую постановку рукояток. Жмите вниз в вертикальной плоскости с локтями назад для преимущественной работы трицепсов.',
+    commonMistakes:
+      'Отрыв таза вверх от сиденья при лёгком весе собственного тела, уход плеч к ушам.',
+    defaultRestSeconds: 120,
+    alternativeSeedKeys: ['dips', 'smith-close-grip-bench', 'cable-triceps-pushdown-v']
   },
 
   // =========================================================================
@@ -1417,6 +2101,82 @@ export const SEED_EXERCISES: SeedExerciseBlueprint[] = [
     commonMistakes:
       'Подпрыгивание весом без паузы в нижней точке, сдвиг стоп назад на пятки.',
     defaultRestSeconds: 90,
-    alternativeSeedKeys: ['standing-calf-raise', 'calf-raise']
+    alternativeSeedKeys: ['standing-calf-raise', 'calf-raise', 'leg-press-calf-raise']
+  },
+  {
+    seedKey: 'declined-weighted-crunch',
+    name: 'Скручивания на наклонной скамье / римском стуле',
+    primaryMuscles: ['abs'],
+    secondaryMuscles: [],
+    equipment: 'bodyweight',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'bodyweight_plus_added',
+    equipmentBaseWeight: 0,
+    weightIncrement: 2.5,
+    recommendedRepRange: { min: 10, max: 20 },
+    instructions:
+      'Зафиксируйте голени в валиках и удерживайте диск на груди или у подбородка. Опускайтесь с плавным сгибанием позвоночника, не плюхаясь спиной, и скручивайтесь вверх усилием прямой мышцы живота.',
+    commonMistakes:
+      'Подъём прямой спиной за счёт подвздошно-поясничной мышцы без скручивания грудной клетки к тазу.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['machine-crunch', 'cable-kneeling-crunch', 'hanging-leg-raise']
+  },
+  {
+    seedKey: 'cable-woodchopper',
+    name: '«Дровосек» в кроссовере (косые мышцы и кор)',
+    primaryMuscles: ['abs'],
+    secondaryMuscles: ['front_delts'],
+    equipment: 'cable',
+    movementType: 'isolation',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 1.25,
+    recommendedRepRange: { min: 10, max: 16 },
+    instructions:
+      'Встаньте боком к среднему или верхнему блоку. Почти прямыми руками вращайте грудную клетку по диагонали через весь корпус, сохраняя таз стабильным.',
+    commonMistakes:
+      'Выполнение движения только руками без ротации корпуса и напряжения мышц кора.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['pallof-press', 'cable-kneeling-crunch', 'hanging-leg-raise']
+  },
+  {
+    seedKey: 'pallof-press',
+    name: 'Жим Паллофа в блоке (антиротация кора)',
+    primaryMuscles: ['abs'],
+    secondaryMuscles: [],
+    equipment: 'cable',
+    movementType: 'isolation',
+    unilateral: true,
+    weightMode: 'standard',
+    equipmentBaseWeight: 0,
+    weightIncrement: 1.25,
+    recommendedRepRange: { min: 10, max: 15 },
+    instructions:
+      'Встаньте боком к блоку на уровне груди, держите рукоятку обеими руками перед солнечным сплетением. Медленно выпрямляйте руки вперёд и удерживайте 1–2 секунды, сопротивляясь скручиванию корпуса к блоку.',
+    commonMistakes:
+      'Разворот плеч или бёдер к стойке тренажёра, слишком быстрое выталкивание без паузы.',
+    defaultRestSeconds: 60,
+    alternativeSeedKeys: ['cable-woodchopper', 'ab-wheel-rollout', 'machine-crunch']
+  },
+  {
+    seedKey: 'leg-press-calf-raise',
+    name: 'Жим носками на платформе жима ногами',
+    primaryMuscles: ['calves'],
+    secondaryMuscles: [],
+    equipment: 'leg_press',
+    movementType: 'isolation',
+    unilateral: false,
+    weightMode: 'plates_only',
+    equipmentBaseWeight: 0,
+    weightIncrement: 5,
+    recommendedRepRange: { min: 12, max: 20 },
+    instructions:
+      'Установите переднюю часть стоп на нижний край платформы, оставив пятки свободно свисать, а колени почти прямыми (микро-сгиб 5°). Делайте паузу 1–2 секунды в глубоком растяжении и выжимайте платформу на подушечки стоп.',
+    commonMistakes:
+      'Полное выключение и прогиб коленных суставов назад, пружинящая работа без паузы в нижней точке.',
+    defaultRestSeconds: 90,
+    alternativeSeedKeys: ['calf-raise', 'standing-calf-raise', 'seated-calf-raise']
   }
 ];
