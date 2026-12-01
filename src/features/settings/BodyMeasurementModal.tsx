@@ -107,7 +107,7 @@ export function BodyMeasurementModal({ open, onClose }: BodyMeasurementModalProp
               id="bm-weight"
               type="text"
               inputMode="decimal"
-              placeholder="Напр. 80,5"
+              placeholder="Напр. 72,5"
               value={weightStr}
               onChange={(e) => {
                 setWeightStr(e.target.value);
@@ -123,7 +123,7 @@ export function BodyMeasurementModal({ open, onClose }: BodyMeasurementModalProp
               id="bm-sleep"
               type="text"
               inputMode="decimal"
-              placeholder="Напр. 7,5"
+              placeholder="Напр. 8"
               value={sleepStr}
               onChange={(e) => {
                 setSleepStr(e.target.value);

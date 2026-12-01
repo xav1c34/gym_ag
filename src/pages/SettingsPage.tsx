@@ -5,7 +5,6 @@ import {
   Download,
   FileSpreadsheet,
   HardDrive,
-  RotateCcw,
   Smartphone,
   Trash2,
   Upload
@@ -23,7 +22,6 @@ import {
   exportBackupPayload,
   fullResetDatabase,
   importBackupPayload,
-  restoreDefaultProgram,
   updateSettings,
   validateBackupJson
 } from '@/db/repositories';
@@ -68,20 +66,19 @@ export function SettingsPage() {
   const [weightStr, setWeightStr] = React.useState('');
   const [expStr, setExpStr] = React.useState('');
   const [goalStr, setGoalStr] = React.useState('');
-  const [priorityMuscles, setPriorityMuscles] = React.useState<MuscleGroup[]>(['chest']);
+  const [priorityMuscles, setPriorityMuscles] = React.useState<MuscleGroup[]>([]);
   const [anthropometryNotes, setAnthropometryNotes] = React.useState('');
 
   const [weeklyGoalStr, setWeeklyGoalStr] = React.useState('3');
   const [defaultRestStr, setDefaultRestStr] = React.useState('120');
-  const [legPressPlatformStr, setLegPressPlatformStr] = React.useState('46');
+  const [legPressPlatformStr, setLegPressPlatformStr] = React.useState('0');
   const [newVariantName, setNewVariantName] = React.useState('');
-  const [newVariantPlatform, setNewVariantPlatform] = React.useState('46');
+  const [newVariantPlatform, setNewVariantPlatform] = React.useState('0');
 
   // Modals
   const [showLegPressModal, setShowLegPressModal] = React.useState(false);
   const [pendingImport, setPendingImport] = React.useState<BackupPayload | null>(null);
   const [importError, setImportError] = React.useState<string | null>(null);
-  const [showRestoreProgramModal, setShowRestoreProgramModal] = React.useState(false);
   const [resetStep, setResetStep] = React.useState<0 | 1 | 2>(0);
   const [resetConfirmText, setResetConfirmText] = React.useState('');
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -135,7 +132,7 @@ export function SettingsPage() {
           heightCm,
           weightKg,
           experienceMonths,
-          goal: goalStr.trim() || 'Мышечная гипертрофия и увеличение силовых показателей',
+          goal: goalStr.trim(),
           priorityMuscles,
           anthropometryNotes: anthropometryNotes.trim(),
           isConfigured: true
@@ -210,7 +207,7 @@ export function SettingsPage() {
                 id="prof-age"
                 type="text"
                 inputMode="numeric"
-                placeholder="Напр. 17"
+                placeholder="Напр. 25"
                 value={ageStr}
                 onChange={(e) => setAgeStr(e.target.value)}
               />
@@ -223,7 +220,7 @@ export function SettingsPage() {
                 id="prof-height"
                 type="text"
                 inputMode="decimal"
-                placeholder="Напр. 196"
+                placeholder="Напр. 175"
                 value={heightStr}
                 onChange={(e) => setHeightStr(e.target.value)}
               />
@@ -236,7 +233,7 @@ export function SettingsPage() {
                 id="prof-weight"
                 type="text"
                 inputMode="decimal"
-                placeholder="Напр. 80"
+                placeholder="Напр. 70"
                 value={weightStr}
                 onChange={(e) => setWeightStr(e.target.value)}
               />
@@ -249,7 +246,7 @@ export function SettingsPage() {
                 id="prof-exp"
                 type="text"
                 inputMode="numeric"
-                placeholder="Напр. 5"
+                placeholder="Напр. 12"
                 value={expStr}
                 onChange={(e) => setExpStr(e.target.value)}
               />
@@ -262,6 +259,7 @@ export function SettingsPage() {
             </label>
             <Input
               id="prof-goal"
+              placeholder="Напр. мышечная гипертрофия, сила или выносливость"
               value={goalStr}
               onChange={(e) => setGoalStr(e.target.value)}
             />
@@ -301,11 +299,11 @@ export function SettingsPage() {
 
           <div>
             <label htmlFor="prof-anthro" className="mb-1 block text-xs text-[var(--text-secondary)]">
-              Особенности антропометрии и тренажёров
+              Особенности оборудования и ограничения
             </label>
             <Textarea
               id="prof-anthro"
-              placeholder="Напр. тренажёр для сгибания ног не подходит по росту — замена на нижний блок"
+              placeholder="Напр. нюансы посадки в тренажёрах или ограничения по суставам"
               value={anthropometryNotes}
               onChange={(e) => setAnthropometryNotes(e.target.value)}
             />
@@ -500,7 +498,7 @@ export function SettingsPage() {
             <Button
               variant="secondary"
               onClick={async () => {
-                const v = Math.max(0, parseLocalizedNumber(legPressPlatformStr) ?? 46);
+                const v = Math.max(0, parseLocalizedNumber(legPressPlatformStr) ?? 0);
                 const nextVariants = settings.equipmentVariants.map((item) =>
                   item.id === 'leg-press-standard' ? { ...item, baseWeight: v } : item
                 );
@@ -540,7 +538,7 @@ export function SettingsPage() {
               <Input
                 type="text"
                 inputMode="decimal"
-                placeholder="46"
+                placeholder="0"
                 value={newVariantPlatform}
                 onChange={(e) => setNewVariantPlatform(e.target.value)}
                 className="w-20 text-center"
@@ -549,7 +547,7 @@ export function SettingsPage() {
                 variant="secondary"
                 onClick={async () => {
                   if (!newVariantName.trim()) return;
-                  const base = Math.max(0, parseLocalizedNumber(newVariantPlatform) ?? 46);
+                  const base = Math.max(0, parseLocalizedNumber(newVariantPlatform) ?? 0);
                   const next = [
                     ...settings.equipmentVariants,
                     {
@@ -732,11 +730,7 @@ export function SettingsPage() {
           </p>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
-          <Button variant="outline" size="sm" onClick={() => setShowRestoreProgramModal(true)}>
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            Восстановить A/B/C
-          </Button>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
           <Button variant="destructive" size="sm" onClick={() => setResetStep(1)}>
             <Trash2 className="h-4 w-4" aria-hidden="true" />
             Полный сброс
@@ -821,31 +815,6 @@ export function SettingsPage() {
         )}
       </ModalDialog>
 
-      {/* Restore Program Confirm */}
-      <ModalDialog
-        open={showRestoreProgramModal}
-        onClose={() => setShowRestoreProgramModal(false)}
-        title="Восстановить исходную программу A/B/C?"
-        description="Шаблоны вернутся к стандартным Full Body A/B/C. История тренировок и собственные упражнения сохранятся."
-      >
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setShowRestoreProgramModal(false)}>
-            Отмена
-          </Button>
-          <Button
-            variant="primary"
-            onClick={async () => {
-              await restoreDefaultProgram(db);
-              await refreshSettingsAndActive();
-              setShowRestoreProgramModal(false);
-              pushToast({ title: 'Программа A/B/C восстановлена', tone: 'success' });
-            }}
-          >
-            Восстановить
-          </Button>
-        </div>
-      </ModalDialog>
-
       {/* Double-confirmed full reset */}
       <ModalDialog
         open={resetStep > 0}
@@ -874,7 +843,7 @@ export function SettingsPage() {
         ) : (
           <div className="space-y-3 text-xs">
             <p className="text-[var(--text-secondary)]">
-              Введите слово <strong>СБРОС</strong> для окончательного удаления всех данных и повторной инициализации A/B/C:
+              Введите слово <strong>СБРОС</strong> для окончательного удаления всех данных и сброса настроек к исходным:
             </p>
             <Input
               value={resetConfirmText}

@@ -1,12 +1,10 @@
 import { SEED_EXERCISES } from '@/data/exercises';
 import { DEFAULT_WEIGHT_INCREMENTS } from '@/data/labels';
-import { SEED_WORKOUT_TEMPLATES } from '@/data/program';
 import type {
   AppSettings,
   EquipmentVariant,
   Exercise,
-  UserProfile,
-  WorkoutTemplate
+  UserProfile
 } from '@/types';
 import { CURRENT_SCHEMA_VERSION, createId, db, type GymTrackDatabase } from './database';
 
@@ -16,25 +14,25 @@ export function createDefaultUserProfile(): UserProfile {
     heightCm: null,
     weightKg: null,
     experienceMonths: null,
-    goal: 'Мышечная гипертрофия и увеличение силовых показателей',
-    priorityMuscles: ['chest'],
+    goal: '',
+    priorityMuscles: [],
     anthropometryNotes: '',
     isConfigured: false
   };
 }
 
-export function createDefaultEquipmentVariants(legPressBaseWeight = 46): EquipmentVariant[] {
+export function createDefaultEquipmentVariants(legPressBaseWeight = 0): EquipmentVariant[] {
   return [
     {
       id: 'leg-press-standard',
       exerciseKey: 'leg-press',
-      name: 'Основной жим ногами (платформа 46 кг)',
+      name: 'Жим ногами (основной тренажёр)',
       baseWeight: legPressBaseWeight,
       defaultWeightMode: 'plates_only',
       weightIncrement: 5,
       legPressMeta: {
-        tiltAngle: '45°',
-        machineModel: 'Стандартная платформа',
+        tiltAngle: '',
+        machineModel: '',
         backrestPosition: '',
         footStance: '',
         romComment: ''
@@ -52,14 +50,14 @@ export function createDefaultSettings(firstTemplateId: string | null): AppSettin
     reducedMotion: 'system',
     preferredWeightUnit: 'kg',
     weeklyWorkoutGoal: 3,
-    workoutSchedule: [1, 3, 5],
+    workoutSchedule: [],
     defaultRestTime: 120,
     defaultTargetRir: 2,
     autoStartTimer: true,
     soundEnabled: true,
-    legPressBaseWeight: 46,
+    legPressBaseWeight: 0,
     defaultWeightIncrements: { ...DEFAULT_WEIGHT_INCREMENTS },
-    equipmentVariants: createDefaultEquipmentVariants(46),
+    equipmentVariants: createDefaultEquipmentVariants(0),
     exerciseBaselines: {},
     currentTemplateId: firstTemplateId,
     lastBackupAt: null,
@@ -153,42 +151,10 @@ async function ensureSeededExercisesInTx(
   return seedKeyToId;
 }
 
-function buildSeedTemplates(
-  seedKeyToId: Map<string, string>,
-  nowIso: string
-): WorkoutTemplate[] {
-  return SEED_WORKOUT_TEMPLATES.map((tpl) => ({
-    id: createId(),
-    seedKey: tpl.seedKey,
-    name: tpl.name,
-    description: tpl.description,
-    cycleOrder: tpl.cycleOrder,
-    scheduledDays: [...tpl.scheduledDays],
-    exercises: tpl.exercises.map((item, idx) => {
-      const exerciseId = seedKeyToId.get(item.exerciseSeedKey);
-      if (!exerciseId) {
-        throw new Error(`Не найдено базовое упражнение ${item.exerciseSeedKey}`);
-      }
-      return {
-        id: createId(),
-        exerciseId,
-        order: idx,
-        targetSets: item.targetSets,
-        minReps: item.minReps,
-        maxReps: item.maxReps,
-        restSeconds: item.restSeconds,
-        targetRir: item.targetRir
-      };
-    }),
-    createdAt: nowIso,
-    updatedAt: nowIso
-  }));
-}
-
 let seedPromise: Promise<void> | null = null;
 
 /**
- * Ensures initial seed data exists exactly once in IndexedDB without duplicating records.
+ * Ensures universal exercise library and default settings exist once in IndexedDB without duplicating records.
  */
 export async function ensureDatabaseSeeded(targetDb: GymTrackDatabase = db): Promise<void> {
   if (targetDb === db && seedPromise) {
@@ -219,16 +185,10 @@ export async function ensureDatabaseSeeded(targetDb: GymTrackDatabase = db): Pro
         }
 
         const nowIso = new Date().toISOString();
-        const seedKeyToId = await ensureSeededExercisesInTx(targetDb, nowIso, false);
+        await ensureSeededExercisesInTx(targetDb, nowIso, false);
 
-        let firstTemplateId: string | null =
+        const firstTemplateId: string | null =
           existingTemplates.toSorted((a, b) => a.cycleOrder - b.cycleOrder)[0]?.id ?? null;
-
-        if (existingTemplates.length === 0) {
-          const seededTemplates = buildSeedTemplates(seedKeyToId, nowIso);
-          await targetDb.workoutTemplates.bulkAdd(seededTemplates);
-          firstTemplateId = seededTemplates[0]?.id ?? null;
-        }
 
         if (!existingSettings) {
           await targetDb.settings.put(createDefaultSettings(firstTemplateId));
@@ -245,35 +205,4 @@ export async function ensureDatabaseSeeded(targetDb: GymTrackDatabase = db): Pro
   }
 
   return run();
-}
-
-/**
- * Restores the default Full Body A/B/C program while keeping user's workout history and custom exercises intact.
- */
-export async function restoreDefaultProgram(targetDb: GymTrackDatabase = db): Promise<WorkoutTemplate[]> {
-  return targetDb.transaction(
-    'rw',
-    targetDb.exercises,
-    targetDb.workoutTemplates,
-    targetDb.settings,
-    async () => {
-      const nowIso = new Date().toISOString();
-      const seedKeyToId = await ensureSeededExercisesInTx(targetDb, nowIso, true);
-
-      await targetDb.workoutTemplates.clear();
-      const seededTemplates = buildSeedTemplates(seedKeyToId, nowIso);
-      await targetDb.workoutTemplates.bulkAdd(seededTemplates);
-
-      const settings = await targetDb.settings.get('app-settings');
-      if (settings) {
-        await targetDb.settings.update('app-settings', {
-          currentTemplateId: seededTemplates[0]?.id ?? null,
-          workoutSchedule: [1, 3, 5],
-          weeklyWorkoutGoal: 3
-        });
-      }
-
-      return seededTemplates;
-    }
-  );
 }

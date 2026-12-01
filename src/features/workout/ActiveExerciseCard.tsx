@@ -711,7 +711,7 @@ export function ActiveExerciseCard({
                   size="sm"
                   variant="primary"
                   onClick={() => {
-                    const parsedBase = Math.max(0, parseLocalizedNumber(lpPlatformStr) ?? 46);
+                    const parsedBase = Math.max(0, parseLocalizedNumber(lpPlatformStr) ?? 0);
                     onUpdateLegPressSetup({
                       weightMode: lpMode,
                       equipmentBaseWeight: parsedBase,

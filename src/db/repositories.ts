@@ -28,7 +28,7 @@ import {
   db,
   type GymTrackDatabase
 } from './database';
-import { ensureDatabaseSeeded, restoreDefaultProgram } from './seed';
+import { ensureDatabaseSeeded } from './seed';
 
 export async function getAllExercises(targetDb: GymTrackDatabase = db): Promise<Exercise[]> {
   return targetDb.exercises.orderBy('name').toArray();
@@ -203,7 +203,7 @@ export function getDefaultVariantForExercise(
     return {
       id: 'leg-press-standard',
       exerciseKey: 'leg-press',
-      name: `Основной жим ногами (платформа ${settings.legPressBaseWeight} кг)`,
+      name: 'Жим ногами (основной тренажёр)',
       baseWeight: settings.legPressBaseWeight,
       defaultWeightMode: exercise.weightMode,
       weightIncrement: exercise.weightIncrement,
@@ -328,6 +328,137 @@ export async function getActiveWorkoutSession(
   return active ?? null;
 }
 
+async function buildSessionExerciseAndSets(params: {
+  sessionId: string;
+  exercise: Exercise;
+  order: number;
+  targetSets: number;
+  minReps: number;
+  maxReps: number;
+  restSeconds: number;
+  targetRir: number | null;
+  notes?: string;
+  settings: AppSettings;
+  targetDb: GymTrackDatabase;
+}): Promise<{ snapshot: SessionExerciseSnapshot; sets: ExerciseSet[] }> {
+  const variant = getDefaultVariantForExercise(params.exercise, params.settings);
+  const snapshot: SessionExerciseSnapshot = {
+    id: createId(),
+    exerciseId: params.exercise.id,
+    exerciseName: params.exercise.name,
+    primaryMuscles: [...params.exercise.primaryMuscles],
+    secondaryMuscles: [...params.exercise.secondaryMuscles],
+    equipment: params.exercise.equipment,
+    movementType: params.exercise.movementType,
+    unilateral: params.exercise.unilateral,
+    weightMode: variant.defaultWeightMode,
+    equipmentBaseWeight: variant.baseWeight,
+    weightIncrement: variant.weightIncrement || params.exercise.weightIncrement,
+    order: params.order,
+    targetSets: params.targetSets,
+    minReps: params.minReps,
+    maxReps: params.maxReps,
+    restSeconds: params.restSeconds,
+    targetRir: params.targetRir,
+    equipmentVariantId: variant.id,
+    equipmentVariantName: variant.name,
+    legPressMeta: variant.legPressMeta ? { ...variant.legPressMeta } : undefined,
+    skipped: false,
+    notes: params.notes ?? ''
+  };
+
+  const prevSets = await getLastComparableWorkingSets(
+    params.exercise.id,
+    snapshot.equipmentVariantId,
+    snapshot.weightMode,
+    params.targetDb
+  );
+  const baseline = Object.values(params.settings.exerciseBaselines).find(
+    (b) =>
+      b.exerciseId === params.exercise.id &&
+      b.equipmentVariantId === snapshot.equipmentVariantId &&
+      b.weightMode === snapshot.weightMode
+  );
+
+  const sets = createPreFilledSetsForExercise(
+    params.sessionId,
+    snapshot,
+    params.targetSets,
+    prevSets,
+    baseline
+  );
+
+  return { snapshot, sets };
+}
+
+export async function startAdHocWorkoutSession(
+  targetDb: GymTrackDatabase = db
+): Promise<WorkoutSession> {
+  const existingActive = await getActiveWorkoutSession(targetDb);
+  if (existingActive) {
+    return existingActive;
+  }
+
+  const session: WorkoutSession = {
+    id: createId(),
+    templateId: null,
+    templateSnapshot: {
+      name: 'Свободная тренировка',
+      description: 'Произвольный набор упражнений',
+      cycleOrder: 0,
+      exercises: []
+    },
+    startedAt: new Date().toISOString(),
+    completedAt: null,
+    status: 'active',
+    durationSeconds: 0,
+    notes: '',
+    subjectiveRating: null,
+    activeTimer: null
+  };
+
+  await targetDb.workoutSessions.add(session);
+  return session;
+}
+
+export async function addExerciseToActiveSession(
+  sessionId: string,
+  exercise: Exercise,
+  targetDb: GymTrackDatabase = db
+): Promise<void> {
+  const session = await targetDb.workoutSessions.get(sessionId);
+  if (!session) return;
+  const settings = await getSettings(targetDb);
+  const nextOrder = session.templateSnapshot.exercises.length;
+
+  const built = await buildSessionExerciseAndSets({
+    sessionId,
+    exercise,
+    order: nextOrder,
+    targetSets: 3,
+    minReps: exercise.recommendedRepRange.min,
+    maxReps: exercise.recommendedRepRange.max,
+    restSeconds: exercise.defaultRestSeconds,
+    targetRir: settings.defaultTargetRir,
+    settings,
+    targetDb
+  });
+
+  await targetDb.transaction('rw', targetDb.workoutSessions, targetDb.exerciseSets, async () => {
+    const fresh = await targetDb.workoutSessions.get(sessionId);
+    if (!fresh) return;
+    await targetDb.workoutSessions.update(sessionId, {
+      templateSnapshot: {
+        ...fresh.templateSnapshot,
+        exercises: [...fresh.templateSnapshot.exercises, built.snapshot]
+      }
+    });
+    if (built.sets.length > 0) {
+      await targetDb.exerciseSets.bulkAdd(built.sets);
+    }
+  });
+}
+
 export async function startWorkoutFromTemplate(
   templateId: string,
   targetDb: GymTrackDatabase = db
@@ -358,54 +489,21 @@ export async function startWorkoutFromTemplate(
     const ex = exerciseMap.get(item.exerciseId);
     if (!ex) continue;
 
-    const variant = getDefaultVariantForExercise(ex, settings);
-    const snapshot: SessionExerciseSnapshot = {
-      id: createId(),
-      exerciseId: ex.id,
-      exerciseName: ex.name,
-      primaryMuscles: [...ex.primaryMuscles],
-      secondaryMuscles: [...ex.secondaryMuscles],
-      equipment: ex.equipment,
-      movementType: ex.movementType,
-      unilateral: ex.unilateral,
-      weightMode: variant.defaultWeightMode,
-      equipmentBaseWeight: variant.baseWeight,
-      weightIncrement: variant.weightIncrement || ex.weightIncrement,
+    const built = await buildSessionExerciseAndSets({
+      sessionId,
+      exercise: ex,
       order: idx,
       targetSets: item.targetSets,
       minReps: item.minReps,
       maxReps: item.maxReps,
       restSeconds: item.restSeconds,
       targetRir: item.targetRir,
-      equipmentVariantId: variant.id,
-      equipmentVariantName: variant.name,
-      legPressMeta: variant.legPressMeta ? { ...variant.legPressMeta } : undefined,
-      skipped: false,
-      notes: item.notes ?? ''
-    };
-    snapshots.push(snapshot);
-
-    const prevSets = await getLastComparableWorkingSets(
-      ex.id,
-      snapshot.equipmentVariantId,
-      snapshot.weightMode,
+      notes: item.notes,
+      settings,
       targetDb
-    );
-    const baseline = Object.values(settings.exerciseBaselines).find(
-      (b) =>
-        b.exerciseId === ex.id &&
-        b.equipmentVariantId === snapshot.equipmentVariantId &&
-        b.weightMode === snapshot.weightMode
-    );
-
-    const initialSets = createPreFilledSetsForExercise(
-      sessionId,
-      snapshot,
-      item.targetSets,
-      prevSets,
-      baseline
-    );
-    setsToInsert.push(...initialSets);
+    });
+    snapshots.push(built.snapshot);
+    setsToInsert.push(...built.sets);
   }
 
   const session: WorkoutSession = {
@@ -779,12 +877,11 @@ export async function completeWorkoutSession(
 
       await targetDb.workoutSessions.put(updatedSession);
 
-      // Advance A -> B -> C cycle reliably without resetting on skipped calendar days
+      // Advance template cycle reliably without resetting on skipped calendar days
       const templates = await getAllTemplates(targetDb);
       const settings = await targetDb.settings.get('app-settings');
-      if (settings && templates.length > 0) {
-        const refId = session.templateId ?? settings.currentTemplateId;
-        const idx = templates.findIndex((t) => t.id === refId);
+      if (session.templateId && settings && templates.length > 0) {
+        const idx = templates.findIndex((t) => t.id === session.templateId);
         const nextTemplate =
           idx >= 0 ? templates[(idx + 1) % templates.length]! : templates[0]!;
         await targetDb.settings.update('app-settings', {
@@ -1253,8 +1350,6 @@ export async function fullResetDatabase(targetDb: GymTrackDatabase = db): Promis
   );
   await ensureDatabaseSeeded(targetDb);
 }
-
-export { restoreDefaultProgram };
 
 export function filterSessionsByDateRange(
   sessions: WorkoutSession[],

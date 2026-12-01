@@ -17,7 +17,7 @@ interface LegPressBaselineModalProps {
 
 /**
  * Registers an optional starting baseline for Leg Press ONLY after clarifying
- * whether the user counts plates-only or plates + 46 kg platform, without creating a fake workout.
+ * whether the user counts plates-only or plates + platform weight, without creating a fake workout.
  */
 export function LegPressBaselineModal({
   open,
@@ -38,7 +38,7 @@ export function LegPressBaselineModal({
 
   const [weightMode, setWeightMode] = React.useState<WeightMode | ''>('');
   const [platformWeightStr, setPlatformWeightStr] = React.useState(
-    String(settings?.legPressBaseWeight ?? 46)
+    String(settings?.legPressBaseWeight ?? 0)
   );
   const [weightStr, setWeightStr] = React.useState(
     existingBaseline ? String(existingBaseline.weight) : ''
@@ -50,7 +50,7 @@ export function LegPressBaselineModal({
 
   React.useEffect(() => {
     if (open && settings) {
-      setPlatformWeightStr(String(settings.legPressBaseWeight ?? 46));
+      setPlatformWeightStr(String(settings.legPressBaseWeight ?? 0));
       setWeightMode(existingBaseline?.weightMode ?? '');
       setWeightStr(existingBaseline ? String(existingBaseline.weight) : '');
       setRepsStr(existingBaseline ? String(existingBaseline.reps) : '12');
@@ -58,7 +58,7 @@ export function LegPressBaselineModal({
     }
   }, [open, settings, existingBaseline]);
 
-  const parsedPlatform = parseLocalizedNumber(platformWeightStr) ?? 46;
+  const parsedPlatform = parseLocalizedNumber(platformWeightStr) ?? 0;
   const parsedWeight = parseLocalizedNumber(weightStr);
   const parsedReps = parseLocalizedNumber(repsStr);
 
@@ -217,7 +217,7 @@ export function LegPressBaselineModal({
               id="lp-weight"
               type="text"
               inputMode="decimal"
-              placeholder="Напр. 270"
+              placeholder="Напр. 120"
               value={weightStr}
               onChange={(e) => {
                 setWeightStr(e.target.value);

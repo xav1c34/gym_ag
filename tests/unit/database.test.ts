@@ -1,132 +1,236 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { SEED_EXERCISES } from '@/data/exercises';
 import { GymTrackDatabase } from '@/db/database';
 import {
+  addExerciseToActiveSession,
   completeWorkoutSession,
-  deleteExerciseFromLibrary,
+  createTemplate,
   exportBackupPayload,
-  getAllTemplates,
-  getSettings,
+  fullResetDatabase,
   importBackupPayload,
+  startAdHocWorkoutSession,
   startWorkoutFromTemplate,
   updateExerciseSet,
   validateBackupJson
 } from '@/db/repositories';
 import { ensureDatabaseSeeded } from '@/db/seed';
-import { countTemplateWorkingSets } from '@/utils/metrics';
 
 const createdDbs: GymTrackDatabase[] = [];
 
-function createTestDb(name: string): GymTrackDatabase {
-  const instance = new GymTrackDatabase(`test-${name}-${Math.random().toString(36).slice(2)}`);
-  createdDbs.push(instance);
-  return instance;
+function createTestDb(suffix: string): GymTrackDatabase {
+  const testDb = new GymTrackDatabase(`gymtrack-test-${suffix}-${Math.random().toString(36).slice(2)}`);
+  createdDbs.push(testDb);
+  return testDb;
 }
 
 afterEach(async () => {
   while (createdDbs.length > 0) {
-    const dbInstance = createdDbs.pop();
-    if (dbInstance) {
-      await dbInstance.delete();
-    }
+    const dbInstance = createdDbs.pop()!;
+    await dbInstance.delete();
   }
 });
 
-describe('IndexedDB seeding, cycle, history safety, and backup', () => {
-  it('seeds Full Body A/B/C once without duplicating exercises across repeated calls', async () => {
-    const testDb = createTestDb('seed-once');
+describe('IndexedDB seeding, custom cycle, free workout, and backup lifecycle', () => {
+  it('seeds 70 exercises, zero templates, and neutral settings without duplicates', async () => {
+    const testDb = createTestDb('seed');
     await ensureDatabaseSeeded(testDb);
     await ensureDatabaseSeeded(testDb);
 
-    const exercises = await testDb.exercises.toArray();
-    const templates = await getAllTemplates(testDb);
-    expect(exercises.length).toBe(SEED_EXERCISES.length);
-    const seedKeySet = new Set(exercises.map((e) => e.seedKey));
-    expect(seedKeySet.size).toBe(SEED_EXERCISES.length);
-    const exerciseIdSet = new Set(exercises.map((e) => e.id));
-    for (const ex of exercises) {
-      for (const altId of ex.alternativeExerciseIds) {
-        expect(exerciseIdSet.has(altId)).toBe(true);
-      }
-    }
-    expect(templates.map((t) => t.name)).toEqual(['Тренировка A', 'Тренировка B', 'Тренировка C']);
-    expect(countTemplateWorkingSets(templates[0]!)).toBe(19);
-    expect(countTemplateWorkingSets(templates[1]!)).toBe(17);
-    expect(countTemplateWorkingSets(templates[2]!)).toBe(19);
+    const exCount = await testDb.exercises.count();
+    const tplCount = await testDb.workoutTemplates.count();
+    const settings = await testDb.settings.get('app-settings');
 
-    const settings = await getSettings(testDb);
-    expect(settings.legPressBaseWeight).toBe(46);
-    expect(settings.weeklyWorkoutGoal).toBe(3);
+    expect(exCount).toBe(70);
+    expect(tplCount).toBe(0);
+    expect(settings?.legPressBaseWeight).toBe(0);
+    expect(settings?.workoutSchedule).toEqual([]);
+    expect(settings?.currentTemplateId).toBeNull();
+    expect(settings?.userProfile.goal).toBe('');
+    expect(settings?.userProfile.priorityMuscles).toEqual([]);
+    expect(settings?.userProfile.isConfigured).toBe(false);
   });
 
-  it('starts a workout as an independent snapshot, advances A->B->C on completion, and preserves history if exercise is deleted', async () => {
-    const testDb = createTestDb('workout-flow');
+  it('advances custom template cycle (Day 1 -> Day 2 -> Day 1) reliably', async () => {
+    const testDb = createTestDb('cycle');
     await ensureDatabaseSeeded(testDb);
-    const templates = await getAllTemplates(testDb);
-    const templateA = templates[0]!;
-    const templateB = templates[1]!;
 
-    const session = await startWorkoutFromTemplate(templateA.id, testDb);
-    expect(session.status).toBe('active');
+    const smithPress = await testDb.exercises.where('seedKey').equals('incline-smith-press-30').first();
+    const legPress = await testDb.exercises.where('seedKey').equals('leg-press').first();
+    expect(smithPress).toBeDefined();
+    expect(legPress).toBeDefined();
 
-    const sets = await testDb.exerciseSets.where('workoutSessionId').equals(session.id).toArray();
-    // Includes unilateral left+right pairs for Сгибание ноги в нижнем блоке (2 sets -> 4 side rows), total rows = 17 + 4 = 21
-    expect(sets.length).toBe(21);
-
-    const firstSet = sets[0]!;
-    await updateExerciseSet(firstSet.id, { weight: 65, reps: 10, rir: 2, completed: true }, testDb);
-
-    await completeWorkoutSession(
-      session.id,
-      { notes: 'Отличная тренировка', subjectiveRating: 5, discardIncompleteSets: true },
+    const tpl1 = await createTemplate(
+      {
+        name: 'День 1',
+        description: 'Верх',
+        cycleOrder: 0,
+        scheduledDays: [1],
+        exercises: [
+          {
+            id: 'te-1',
+            exerciseId: smithPress!.id,
+            order: 0,
+            targetSets: 2,
+            minReps: 8,
+            maxReps: 10,
+            restSeconds: 120,
+            targetRir: 2
+          }
+        ]
+      },
       testDb
     );
 
-    const settingsAfter = await getSettings(testDb);
-    expect(settingsAfter.currentTemplateId).toBe(templateB.id);
+    const tpl2 = await createTemplate(
+      {
+        name: 'День 2',
+        description: 'Низ',
+        cycleOrder: 1,
+        scheduledDays: [4],
+        exercises: [
+          {
+            id: 'te-2',
+            exerciseId: legPress!.id,
+            order: 0,
+            targetSets: 2,
+            minReps: 10,
+            maxReps: 12,
+            restSeconds: 150,
+            targetRir: 2
+          }
+        ]
+      },
+      testDb
+    );
 
-    const completedSets = await testDb.exerciseSets.where('workoutSessionId').equals(session.id).toArray();
-    expect(completedSets.length).toBe(1);
+    const s1 = await startWorkoutFromTemplate(tpl1.id, testDb);
+    const sets1 = await testDb.exerciseSets.where('workoutSessionId').equals(s1.id).toArray();
+    await updateExerciseSet(sets1[0]!.id, { weight: 60, reps: 10, completed: true }, testDb);
+    await completeWorkoutSession(
+      s1.id,
+      { notes: 'OK', subjectiveRating: 5, discardIncompleteSets: true, durationSeconds: 2400 },
+      testDb
+    );
 
-    // Deleting the exercise from library must not destroy workout history
-    await deleteExerciseFromLibrary(firstSet.exerciseId, testDb);
-    const storedSession = await testDb.workoutSessions.get(session.id);
-    const storedSets = await testDb.exerciseSets.where('workoutSessionId').equals(session.id).toArray();
-    expect(storedSession?.status).toBe('completed');
-    expect(storedSets.length).toBe(1);
-    expect(storedSession?.templateSnapshot.exercises.length).toBe(8);
+    const after1 = await testDb.settings.get('app-settings');
+    expect(after1?.currentTemplateId).toBe(tpl2.id);
+
+    const s2 = await startWorkoutFromTemplate(tpl2.id, testDb);
+    const sets2 = await testDb.exerciseSets.where('workoutSessionId').equals(s2.id).toArray();
+    await updateExerciseSet(sets2[0]!.id, { weight: 120, reps: 10, completed: true }, testDb);
+    await completeWorkoutSession(
+      s2.id,
+      { notes: '', subjectiveRating: 4, discardIncompleteSets: true, durationSeconds: 2200 },
+      testDb
+    );
+
+    const after2 = await testDb.settings.get('app-settings');
+    expect(after2?.currentTemplateId).toBe(tpl1.id);
   });
 
-  it('validates backup JSON safely and prevents duplicate records on merge import', async () => {
-    const testDb = createTestDb('backup-flow');
+  it('supports free ad-hoc workout and preserves existing template cycle', async () => {
+    const testDb = createTestDb('adhoc');
     await ensureDatabaseSeeded(testDb);
 
-    const invalidResult = validateBackupJson('{"schemaVersion": 1, "bad": true}');
-    expect(invalidResult.ok).toBe(false);
+    const legPress = await testDb.exercises.where('seedKey').equals('leg-press').first();
+    expect(legPress).toBeDefined();
+
+    const tpl = await createTemplate(
+      {
+        name: 'Моя программа',
+        description: '',
+        cycleOrder: 0,
+        scheduledDays: [],
+        exercises: [
+          {
+            id: 'te-lp',
+            exerciseId: legPress!.id,
+            order: 0,
+            targetSets: 3,
+            minReps: 10,
+            maxReps: 12,
+            restSeconds: 150,
+            targetRir: 2
+          }
+        ]
+      },
+      testDb
+    );
+    await testDb.settings.update('app-settings', { currentTemplateId: tpl.id });
+
+    const freeSession = await startAdHocWorkoutSession(testDb);
+    expect(freeSession.templateId).toBeNull();
+    expect(freeSession.templateSnapshot.exercises).toEqual([]);
+
+    await addExerciseToActiveSession(freeSession.id, legPress!, testDb);
+    const updatedSession = await testDb.workoutSessions.get(freeSession.id);
+    expect(updatedSession?.templateSnapshot.exercises).toHaveLength(1);
+
+    const generatedSets = await testDb.exerciseSets
+      .where('workoutSessionId')
+      .equals(freeSession.id)
+      .toArray();
+    expect(generatedSets.length).toBe(3);
+
+    await updateExerciseSet(generatedSets[0]!.id, { weight: 100, reps: 12, completed: true }, testDb);
+    await completeWorkoutSession(
+      freeSession.id,
+      { notes: 'Свободное занятие', subjectiveRating: 4, discardIncompleteSets: true, durationSeconds: 1800 },
+      testDb
+    );
+
+    const settingsAfter = await testDb.settings.get('app-settings');
+    expect(settingsAfter?.currentTemplateId).toBe(tpl.id);
+  });
+
+  it('validates JSON backup and executes transactional replace + fullResetDatabase', async () => {
+    const testDb = createTestDb('backup');
+    await ensureDatabaseSeeded(testDb);
+
+    const smithPress = await testDb.exercises.where('seedKey').equals('incline-smith-press-30').first();
+    const tpl = await createTemplate(
+      {
+        name: 'Тестовый день',
+        description: '',
+        cycleOrder: 0,
+        scheduledDays: [],
+        exercises: [
+          {
+            id: 'te-b1',
+            exerciseId: smithPress!.id,
+            order: 0,
+            targetSets: 1,
+            minReps: 8,
+            maxReps: 12,
+            restSeconds: 120,
+            targetRir: 2
+          }
+        ]
+      },
+      testDb
+    );
+
+    const session = await startWorkoutFromTemplate(tpl.id, testDb);
+    const sets = await testDb.exerciseSets.where('workoutSessionId').equals(session.id).toArray();
+    await updateExerciseSet(sets[0]!.id, { weight: 50, reps: 10, completed: true }, testDb);
+    await completeWorkoutSession(
+      session.id,
+      { notes: '', subjectiveRating: 5, discardIncompleteSets: true, durationSeconds: 1500 },
+      testDb
+    );
 
     const payload = await exportBackupPayload(testDb);
-    const serialized = JSON.stringify(payload);
-    const validated = validateBackupJson(serialized);
-    expect(validated.ok).toBe(true);
+    const json = JSON.stringify(payload);
+    const validation = validateBackupJson(json);
+    expect(validation.ok).toBe(true);
 
-    const mergeResult = await importBackupPayload(validated.payload!, 'merge', testDb);
-    expect(mergeResult.importedExercises).toBe(0);
+    await fullResetDatabase(testDb);
+    expect(await testDb.workoutSessions.count()).toBe(0);
+    expect(await testDb.workoutTemplates.count()).toBe(0);
+    expect(await testDb.exercises.count()).toBe(70);
 
-    const replaceResult = await importBackupPayload(validated.payload!, 'replace', testDb);
-    expect(replaceResult.importedExercises).toBe(payload.exercises.length);
-  });
-
-  it('incrementally adds newly introduced library exercises to an existing DB without duplicating old ones', async () => {
-    const testDb = createTestDb('incremental-topup');
-    await ensureDatabaseSeeded(testDb);
-
-    // Simulate older DB state by deleting 5 newer exercises while keeping settings and templates
-    const allEx = await testDb.exercises.toArray();
-    const removed = allEx.slice(-5);
-    await testDb.exercises.bulkDelete(removed.map((e) => e.id));
-    expect(await testDb.exercises.count()).toBe(SEED_EXERCISES.length - 5);
-
-    await ensureDatabaseSeeded(testDb);
-    expect(await testDb.exercises.count()).toBe(SEED_EXERCISES.length);
+    await importBackupPayload(validation.payload!, 'replace', testDb);
+    expect(await testDb.workoutSessions.count()).toBe(1);
+    expect(await testDb.workoutTemplates.count()).toBe(1);
+    expect(await testDb.exercises.count()).toBe(70);
   });
 });

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('GymTrack PWA End-to-End', () => {
-  test('renders initial A/B/C program without console errors and with zero horizontal overflow', async ({
+  test('renders neutral empty-start home screen without console errors and with zero horizontal overflow', async ({
     page
   }) => {
     const consoleErrors: string[] = [];
@@ -13,7 +13,9 @@ test.describe('GymTrack PWA End-to-End', () => {
 
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'GymTrack' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Тренировка A' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Программа ещё не задана' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Свободная тренировка' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Создать программу' })).toBeVisible();
     await expect(page.getByText('0 / 3')).toBeVisible();
 
     const routes = ['/', '/program', '/progress', '/history', '/settings'];
@@ -30,24 +32,43 @@ test.describe('GymTrack PWA End-to-End', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('runs full workout flow, persists across reload, calculates leg press platform, and advances A->B cycle', async ({
+  test('creates custom templates, runs workout flow, persists across reload, and advances cycle', async ({
     page
   }) => {
-    await page.goto('/');
+    await page.goto('/program');
+
+    // Create Day 1 with Bench/Smith Press
+    await page.getByRole('button', { name: 'Новый день' }).first().click();
+    await page.getByPlaceholder('Напр. День 1').fill('День 1 — Верх');
+    await page.getByPlaceholder('Напр. Грудь, спина, плечи').fill('Базовые жимы');
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+
+    await expect(page.getByRole('heading', { name: 'Редактор: День 1 — Верх' })).toBeVisible();
+    await page.getByRole('button', { name: 'Добавить' }).click();
+    await page.getByPlaceholder('Поиск...').fill('Наклонный жим в Смите');
+    await page.getByRole('button', { name: /^Наклонный жим в Смите, 30°/ }).click();
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+
+    // Create Day 2 with Leg Press
+    await page.getByRole('button', { name: 'Новый день' }).first().click();
+    await page.getByPlaceholder('Напр. День 1').fill('День 2 — Низ');
+    await page.getByPlaceholder('Напр. Грудь, спина, плечи').fill('Ноги');
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+
+    await expect(page.getByRole('heading', { name: 'Редактор: День 2 — Низ' })).toBeVisible();
+    await page.getByRole('button', { name: 'Добавить' }).click();
+    await page.getByPlaceholder('Поиск...').fill('Жим ногами');
+    await page.getByRole('button', { name: /^Жим ногами\s+Жим ногами$/ }).click();
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+
+    // Start Day 1 from Home
+    await page.getByRole('link', { name: 'Главная' }).click();
+    await expect(page.getByRole('heading', { name: 'День 1 — Верх' })).toBeVisible();
     await page.getByRole('button', { name: 'Начать тренировку' }).click();
 
     await expect(page).toHaveURL(/\/workout$/);
-    await expect(page.getByRole('heading', { name: 'Тренировка A' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'День 1 — Верх' })).toBeVisible();
 
-    // Check Leg Press 46 kg platform calculation live
-    const legPressWeightInput = page.getByRole('textbox', {
-      name: 'Вес (кг), подход 1, Жим ногами'
-    });
-    await legPressWeightInput.fill('270');
-    await legPressWeightInput.blur();
-    await expect(page.getByText('316 кг').first()).toBeVisible();
-
-    // Log first set of Incline Smith Press and mark completed
     const firstWeightInput = page.getByRole('textbox', {
       name: 'Вес (кг), подход 1, Наклонный жим в Смите, 30°'
     });
@@ -103,12 +124,47 @@ test.describe('GymTrack PWA End-to-End', () => {
     await page.getByRole('button', { name: 'Сохранить выполненные подходы' }).click();
 
     await expect(page).toHaveURL(/\/history$/);
-    await expect(page.getByRole('heading', { name: 'Тренировка A' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'День 1 — Верх' })).toBeVisible();
 
-    // Home should now advance to Workout B and show 1 / 3
+    // Home should now advance to Day 2 and show 1 / 3
     await page.getByRole('link', { name: 'Главная' }).click();
-    await expect(page.getByRole('heading', { name: 'Тренировка B' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'День 2 — Низ' })).toBeVisible();
     await expect(page.getByText('1 / 3')).toBeVisible();
+  });
+
+  test('supports free ad-hoc workout without preset templates', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Свободная тренировка' }).click();
+    await expect(page).toHaveURL(/\/workout$/);
+    await expect(page.getByRole('heading', { name: 'Свободная тренировка' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Добавить упражнение' }).click();
+    await expect(page.getByRole('heading', { name: 'Добавить упражнение' })).toBeVisible();
+    await page.getByPlaceholder('Поиск упражнения...').fill('Жим ногами');
+    await page.getByRole('button', { name: /^Жим ногами\s+Жим ногами$/ }).click();
+
+    const legPressWeightInput = page.getByRole('textbox', {
+      name: 'Вес (кг), подход 1, Жим ногами'
+    });
+    await legPressWeightInput.fill('120');
+    await legPressWeightInput.blur();
+
+    const legPressRepsInput = page.getByRole('textbox', {
+      name: 'Повторения, подход 1, Жим ногами'
+    });
+    await legPressRepsInput.fill('10');
+    await legPressRepsInput.blur();
+
+    await page
+      .getByRole('button', { name: 'Отметить выполненным подход 1, Жим ногами' })
+      .click();
+
+    await page.getByRole('button', { name: 'Завершить' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Итоги тренировки' })).toBeVisible();
+    await page.getByRole('button', { name: 'Сохранить выполненные подходы' }).click();
+
+    await expect(page).toHaveURL(/\/history$/);
+    await expect(page.getByRole('heading', { name: 'Свободная тренировка' })).toBeVisible();
   });
 
   test('supports interactive muscle map, theme switching, and JSON backup export', async ({
@@ -116,8 +172,13 @@ test.describe('GymTrack PWA End-to-End', () => {
   }) => {
     await page.goto('/progress');
     await page.getByRole('button', { name: 'Мышцы' }).click();
+    await expect(
+      page.getByText(
+        'Выберите мышечную группу на схеме или в таблице ниже, чтобы увидеть подробную разбивку.'
+      )
+    ).toBeVisible();
     await page.getByRole('button', { name: /Квадрицепс/i }).first().click();
-    await expect(page.getByText('Жим ногами').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Квадрицепс' })).toBeVisible();
 
     await page.goto('/settings');
     await page.getByLabel('Тема оформления').selectOption('light');
@@ -148,19 +209,24 @@ test.describe('GymTrack PWA End-to-End', () => {
     expect(swRes.status()).toBe(200);
   });
 
-  test('allows registering leg press baseline only after clarifying weight mode without faking history', async ({
+  test('allows configuring leg press platform weight and baseline in settings without faking history', async ({
     page
   }) => {
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Калибровать жим ногами' }).click();
+    await page.goto('/settings');
+
+    const platformInput = page.getByLabel('Вес пустой платформы жима ногами по умолч. (кг)');
+    await platformInput.fill('40');
+    await page.getByRole('button', { name: 'Обновить' }).click();
+
+    await page.getByRole('button', { name: 'Ориентир жима ногами' }).click();
     await expect(page.getByRole('heading', { name: 'Ориентир жима ногами' })).toBeVisible();
 
-    await page.getByPlaceholder('Напр. 270').fill('270');
+    await page.getByPlaceholder('Напр. 120').fill('100');
     await page.getByRole('button', { name: 'Сохранить ориентир' }).click();
     await expect(page.getByText('Сначала уточните способ учёта веса на платформе.')).toBeVisible();
 
     await page.getByText('Только вес блинов').click();
-    await expect(page.getByText('316 кг')).toBeVisible();
+    await expect(page.getByText('140 кг')).toBeVisible();
     await page.getByRole('button', { name: 'Сохранить ориентир' }).click();
 
     await page.getByRole('link', { name: 'История' }).click();
@@ -180,7 +246,7 @@ test.describe('GymTrack PWA End-to-End', () => {
     await context.setOffline(true);
     await page.reload();
     await expect(page.getByRole('heading', { name: 'GymTrack' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Тренировка A' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Программа ещё не задана' })).toBeVisible();
     await context.setOffline(false);
   });
 

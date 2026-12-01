@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { SEED_EXERCISES } from '@/data/exercises';
-import { SEED_WORKOUT_TEMPLATES } from '@/data/program';
 import type { Exercise, ExerciseSet, WorkoutSession, WorkoutTemplate } from '@/types';
 import { calculateEpley1RM, calculateSetTonnage } from '@/utils/metrics';
 import { computeActualMuscleVolume, computePlannedProgramMuscleVolume } from '@/utils/muscleVolume';
@@ -44,19 +43,19 @@ describe('Localized input parsing', () => {
 });
 
 describe('Leg press weight formulas', () => {
-  it('computes total and plates weights with 46 kg platform', () => {
-    expect(getLegPressBreakdown(270, 'plates_only', 46)).toEqual({
-      platesKg: 270,
-      platformKg: 46,
-      totalKg: 316
+  it('computes total and plates weights with configurable platform weight', () => {
+    expect(getLegPressBreakdown(100, 'plates_only', 40)).toEqual({
+      platesKg: 100,
+      platformKg: 40,
+      totalKg: 140
     });
-    expect(getLegPressBreakdown(270, 'total_with_platform', 46)).toEqual({
-      platesKg: 224,
-      platformKg: 46,
-      totalKg: 270
+    expect(getLegPressBreakdown(140, 'total_with_platform', 40)).toEqual({
+      platesKg: 100,
+      platformKg: 40,
+      totalKg: 140
     });
-    expect(convertLegPressWeightOnModeSwitch(270, 'plates_only', 'total_with_platform', 46)).toBe(316);
-    expect(convertLegPressWeightOnModeSwitch(270, 'total_with_platform', 'plates_only', 46)).toBe(224);
+    expect(convertLegPressWeightOnModeSwitch(100, 'plates_only', 'total_with_platform', 40)).toBe(140);
+    expect(convertLegPressWeightOnModeSwitch(140, 'total_with_platform', 'plates_only', 40)).toBe(100);
   });
 });
 
@@ -68,8 +67,8 @@ describe('Epley e1RM and tonnage', () => {
   });
 
   it('includes platform weight in tonnage for plates_only leg press', () => {
-    const s = makeSet({ weight: 270, weightMode: 'plates_only', equipmentBaseWeight: 46, reps: 10 });
-    expect(calculateSetTonnage(s)).toBe(3160);
+    const s = makeSet({ weight: 100, weightMode: 'plates_only', equipmentBaseWeight: 40, reps: 10 });
+    expect(calculateSetTonnage(s)).toBe(1400);
   });
 });
 
@@ -227,8 +226,8 @@ describe('Plateau detection', () => {
   });
 });
 
-describe('Preset A/B/C weekly muscle volume and unilateral counting', () => {
-  it('matches exact weekly direct sets table from specification', () => {
+describe('Planned weekly muscle volume and unilateral counting', () => {
+  it('aggregates direct weekly sets across custom workout templates', () => {
     const exercises: Exercise[] = SEED_EXERCISES.map((bp) => ({
       id: bp.seedKey,
       seedKey: bp.seedKey,
@@ -251,40 +250,78 @@ describe('Preset A/B/C weekly muscle volume and unilateral counting', () => {
       updatedAt: '2026-01-01T00:00:00Z'
     }));
 
-    const templates: WorkoutTemplate[] = SEED_WORKOUT_TEMPLATES.map((tpl, tIdx) => ({
-      id: tpl.seedKey,
-      seedKey: tpl.seedKey,
-      name: tpl.name,
-      description: tpl.description,
-      cycleOrder: tIdx,
-      scheduledDays: tpl.scheduledDays,
-      exercises: tpl.exercises.map((item, idx) => ({
-        id: `${tpl.seedKey}-${idx}`,
-        exerciseId: item.exerciseSeedKey,
-        order: idx,
-        targetSets: item.targetSets,
-        minReps: item.minReps,
-        maxReps: item.maxReps,
-        restSeconds: item.restSeconds,
-        targetRir: item.targetRir
-      })),
-      createdAt: '2026-01-01T00:00:00Z',
-      updatedAt: '2026-01-01T00:00:00Z'
-    }));
+    const templates: WorkoutTemplate[] = [
+      {
+        id: 'tpl-1',
+        name: 'День 1',
+        description: 'Верх',
+        cycleOrder: 0,
+        scheduledDays: [1],
+        exercises: [
+          {
+            id: 'te-1',
+            exerciseId: 'incline-smith-press-30',
+            order: 0,
+            targetSets: 3,
+            minReps: 8,
+            maxReps: 10,
+            restSeconds: 150,
+            targetRir: 2
+          },
+          {
+            id: 'te-2',
+            exerciseId: 'seated-cable-row',
+            order: 1,
+            targetSets: 4,
+            minReps: 8,
+            maxReps: 12,
+            restSeconds: 120,
+            targetRir: 2
+          }
+        ],
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z'
+      },
+      {
+        id: 'tpl-2',
+        name: 'День 2',
+        description: 'Низ',
+        cycleOrder: 1,
+        scheduledDays: [4],
+        exercises: [
+          {
+            id: 'te-3',
+            exerciseId: 'leg-press',
+            order: 0,
+            targetSets: 4,
+            minReps: 10,
+            maxReps: 12,
+            restSeconds: 180,
+            targetRir: 2
+          },
+          {
+            id: 'te-4',
+            exerciseId: 'cable-single-leg-curl',
+            order: 1,
+            targetSets: 3,
+            minReps: 12,
+            maxReps: 15,
+            restSeconds: 90,
+            targetRir: 2
+          }
+        ],
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z'
+      }
+    ];
 
     const planned = computePlannedProgramMuscleVolume(templates, exercises);
     const byMuscle = Object.fromEntries(planned.map((m) => [m.muscle, m.directSets]));
 
-    expect(byMuscle.chest).toBe(9);
-    expect(byMuscle.back).toBe(9);
-    expect(byMuscle.quads).toBe(8);
-    expect(byMuscle.hamstrings).toBe(7);
-    expect(byMuscle.side_delts).toBe(4);
-    expect(byMuscle.rear_delts).toBe(2);
-    expect(byMuscle.biceps).toBe(4);
-    expect(byMuscle.triceps).toBe(4);
-    expect(byMuscle.abs).toBe(4);
-    expect(byMuscle.calves).toBe(4);
+    expect(byMuscle.chest).toBe(3);
+    expect(byMuscle.back).toBe(4);
+    expect(byMuscle.quads).toBe(4);
+    expect(byMuscle.hamstrings).toBe(3);
   });
 
   it('does not double-count unilateral left+right pairs in muscle set volume', () => {
@@ -350,8 +387,8 @@ describe('Personal records isolation across machine variants', () => {
       exerciseId: 'lp',
       equipmentVariantId: 'leg-press-standard',
       weightMode: 'plates_only',
-      equipmentBaseWeight: 46,
-      weight: 200,
+      equipmentBaseWeight: 40,
+      weight: 120,
       reps: 10
     });
     const s2 = makeSet({
@@ -361,7 +398,7 @@ describe('Personal records isolation across machine variants', () => {
       equipmentVariantId: 'leg-press-other',
       weightMode: 'plates_only',
       equipmentBaseWeight: 55,
-      weight: 260,
+      weight: 160,
       reps: 10
     });
 

@@ -7,7 +7,6 @@ import {
   Copy,
   Edit3,
   Plus,
-  RotateCcw,
   Search,
   Trash2
 } from 'lucide-react';
@@ -30,7 +29,6 @@ import {
   deleteExerciseFromLibrary,
   deleteTemplate,
   duplicateTemplate,
-  restoreDefaultProgram,
   saveTemplate,
   updateExercise
 } from '@/db/repositories';
@@ -70,7 +68,6 @@ export function ProgramPage() {
   const [showCreateDayModal, setShowCreateDayModal] = React.useState(false);
   const [newDayName, setNewDayName] = React.useState('');
   const [newDayDesc, setNewDayDesc] = React.useState('');
-  const [showRestoreConfirm, setShowRestoreConfirm] = React.useState(false);
   const [exercisePickerTarget, setExercisePickerTarget] = React.useState<{
     templateId: string;
     replaceItemId?: string;
@@ -324,99 +321,109 @@ export function ProgramPage() {
 
       {tab === 'program' ? (
         <div className="space-y-3">
-          {templates.map((tpl) => (
-            <Card key={tpl.id}>
-              <CardHeader className="mb-2">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <CardTitle>{tpl.name}</CardTitle>
-                    <Badge variant="accent" className="tabular-nums">
-                      {countTemplateWorkingSets(tpl)} подх.
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    {tpl.description || 'Без описания'} ·{' '}
-                    {tpl.scheduledDays.length > 0
-                      ? tpl.scheduledDays.map((d) => WEEKDAY_SHORT_LABELS[d]).join(', ')
-                      : 'Без привязки к дням'}
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Редактировать ${tpl.name}`}
-                    onClick={() => setEditingTemplate(structuredClone(tpl))}
-                  >
-                    <Edit3 className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Копировать ${tpl.name}`}
-                    onClick={async () => {
-                      await duplicateTemplate(tpl.id, db);
-                      pushToast({ title: 'Шаблон скопирован', tone: 'success' });
-                    }}
-                  >
-                    <Copy className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                </div>
-              </CardHeader>
-
-              <ul className="space-y-1.5 text-xs">
-                {tpl.exercises
-                  .toSorted((a, b) => a.order - b.order)
-                  .map((item, idx) => {
-                    const ex = exerciseMap.get(item.exerciseId);
-                    return (
-                      <li
-                        key={item.id}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-secondary)] px-3 py-2"
-                      >
-                        <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">
-                          {idx + 1}. {ex?.name ?? 'Удалённое упражнение'}
-                        </span>
-                        <span className="shrink-0 text-[var(--text-secondary)] tabular-nums">
-                          {item.targetSets}×{item.minReps}–{item.maxReps} · {item.restSeconds}с
-                        </span>
-                      </li>
-                    );
-                  })}
-              </ul>
+          {templates.length === 0 ? (
+            <Card className="space-y-3 py-6 text-center">
+              <CardTitle>Программа ещё не создана</CardTitle>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Добавьте свои тренировочные дни (например, «Верх / Низ», «Тяни / Толкай / Ноги» или «Full Body»), либо используйте свободную тренировку с главного экрана.
+              </p>
+              <div className="pt-1">
+                <Button variant="primary" onClick={() => setShowCreateDayModal(true)}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Создать тренировочный день
+                </Button>
+              </div>
             </Card>
-          ))}
+          ) : (
+            <>
+              {templates.map((tpl) => (
+                <Card key={tpl.id}>
+                  <CardHeader className="mb-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CardTitle>{tpl.name}</CardTitle>
+                        <Badge variant="accent" className="tabular-nums">
+                          {countTemplateWorkingSets(tpl)} подх.
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        {tpl.description || 'Без описания'} ·{' '}
+                        {tpl.scheduledDays.length > 0
+                          ? tpl.scheduledDays.map((d) => WEEKDAY_SHORT_LABELS[d]).join(', ')
+                          : 'Без привязки к дням'}
+                      </p>
+                    </div>
 
-          {/* Planned Weekly Muscle Volume Summary */}
-          <Card>
-            <CardHeader className="mb-2">
-              <CardTitle>Плановый недельный объём</CardTitle>
-              <Badge variant="muted">Прямые подходы</Badge>
-            </CardHeader>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              {plannedVolume
-                .filter((m) => WEEKLY_TARGET_MUSCLE_GROUPS.includes(m.muscle))
-                .map((m) => (
-                  <div
-                    key={m.muscle}
-                    className="flex items-center justify-between rounded-xl bg-[var(--bg-secondary)] px-3 py-2 text-xs"
-                  >
-                    <span className="truncate text-[var(--text-secondary)]">{m.label}</span>
-                    <strong className="ml-2 shrink-0 text-[var(--text-primary)] tabular-nums">
-                      {m.directSets}
-                    </strong>
-                  </div>
-                ))}
-            </div>
-          </Card>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Редактировать ${tpl.name}`}
+                        onClick={() => setEditingTemplate(structuredClone(tpl))}
+                      >
+                        <Edit3 className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Копировать ${tpl.name}`}
+                        onClick={async () => {
+                          await duplicateTemplate(tpl.id, db);
+                          pushToast({ title: 'Шаблон скопирован', tone: 'success' });
+                        }}
+                      >
+                        <Copy className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </CardHeader>
 
-          <div className="flex justify-end">
-            <Button variant="outline" size="sm" onClick={() => setShowRestoreConfirm(true)}>
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Восстановить исходную A/B/C
-            </Button>
-          </div>
+                  <ul className="space-y-1.5 text-xs">
+                    {tpl.exercises
+                      .toSorted((a, b) => a.order - b.order)
+                      .map((item, idx) => {
+                        const ex = exerciseMap.get(item.exerciseId);
+                        return (
+                          <li
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-secondary)] px-3 py-2"
+                          >
+                            <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">
+                              {idx + 1}. {ex?.name ?? 'Удалённое упражнение'}
+                            </span>
+                            <span className="shrink-0 text-[var(--text-secondary)] tabular-nums">
+                              {item.targetSets}×{item.minReps}–{item.maxReps} · {item.restSeconds}с
+                            </span>
+                          </li>
+                        );
+                      })}
+                  </ul>
+                </Card>
+              ))}
+
+              {/* Planned Weekly Muscle Volume Summary */}
+              <Card>
+                <CardHeader className="mb-2">
+                  <CardTitle>Плановый недельный объём</CardTitle>
+                  <Badge variant="muted">Прямые подходы</Badge>
+                </CardHeader>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {plannedVolume
+                    .filter((m) => WEEKLY_TARGET_MUSCLE_GROUPS.includes(m.muscle))
+                    .map((m) => (
+                      <div
+                        key={m.muscle}
+                        className="flex items-center justify-between rounded-xl bg-[var(--bg-secondary)] px-3 py-2 text-xs"
+                      >
+                        <span className="truncate text-[var(--text-secondary)]">{m.label}</span>
+                        <strong className="ml-2 shrink-0 text-[var(--text-primary)] tabular-nums">
+                          {m.directSets}
+                        </strong>
+                      </div>
+                    ))}
+                </div>
+              </Card>
+            </>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
@@ -815,20 +822,18 @@ export function ProgramPage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-              {templates.length > 1 && (
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={async () => {
-                    await deleteTemplate(editingTemplate.id, db);
-                    await refreshSettingsAndActive();
-                    setEditingTemplate(null);
-                    pushToast({ title: 'Тренировочный день удалён', tone: 'info' });
-                  }}
-                >
-                  Удалить день
-                </Button>
-              )}
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={async () => {
+                  await deleteTemplate(editingTemplate.id, db);
+                  await refreshSettingsAndActive();
+                  setEditingTemplate(null);
+                  pushToast({ title: 'Тренировочный день удалён', tone: 'info' });
+                }}
+              >
+                Удалить день
+              </Button>
               <div className="ml-auto flex gap-2">
                 <Button variant="ghost" onClick={() => setEditingTemplate(null)}>
                   Отмена
@@ -880,7 +885,7 @@ export function ProgramPage() {
             <label className="mb-1 block text-xs text-[var(--text-secondary)]">Название</label>
             <Input
               required
-              placeholder="Напр. Тренировка D"
+              placeholder="Напр. День 1"
               value={newDayName}
               onChange={(e) => setNewDayName(e.target.value)}
             />
@@ -888,7 +893,7 @@ export function ProgramPage() {
           <div>
             <label className="mb-1 block text-xs text-[var(--text-secondary)]">Описание</label>
             <Input
-              placeholder="Напр. Верх тела"
+              placeholder="Напр. Грудь, спина, плечи"
               value={newDayDesc}
               onChange={(e) => setNewDayDesc(e.target.value)}
             />
@@ -932,31 +937,6 @@ export function ProgramPage() {
               </button>
             ))}
           </div>
-        </div>
-      </ModalDialog>
-
-      {/* Restore Default A/B/C Confirm */}
-      <ModalDialog
-        open={showRestoreConfirm}
-        onClose={() => setShowRestoreConfirm(false)}
-        title="Восстановить программу A/B/C?"
-        description="Шаблоны тренировок вернутся к исходной схеме Full Body A/B/C. Завершённые тренировки в истории сохранятся."
-      >
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setShowRestoreConfirm(false)}>
-            Отмена
-          </Button>
-          <Button
-            variant="primary"
-            onClick={async () => {
-              await restoreDefaultProgram(db);
-              await refreshSettingsAndActive();
-              setShowRestoreConfirm(false);
-              pushToast({ title: 'Программа A/B/C восстановлена', tone: 'success' });
-            }}
-          >
-            Восстановить
-          </Button>
         </div>
       </ModalDialog>
 

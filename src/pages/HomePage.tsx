@@ -20,11 +20,11 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { db } from '@/db/database';
 import {
+  startAdHocWorkoutSession,
   startWorkoutFromTemplate,
   updateSettings
 } from '@/db/repositories';
 import { BodyMeasurementModal } from '@/features/settings/BodyMeasurementModal';
-import { LegPressBaselineModal } from '@/features/settings/LegPressBaselineModal';
 import { useAppStore } from '@/stores/appStore';
 import { computeGeneralAnalytics } from '@/utils/analytics';
 import {
@@ -48,7 +48,6 @@ export function HomePage() {
 
   const [showTemplatePicker, setShowTemplatePicker] = React.useState(false);
   const [showBodyModal, setShowBodyModal] = React.useState(false);
-  const [showLegPressModal, setShowLegPressModal] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
 
   const templates = useLiveQuery(
@@ -90,7 +89,7 @@ export function HomePage() {
   );
   const weeklyGoal = settings?.weeklyWorkoutGoal ?? 3;
   const weekDays = React.useMemo(
-    () => getCurrentWeekCalendar(completedSessions, settings?.workoutSchedule ?? [1, 3, 5]),
+    () => getCurrentWeekCalendar(completedSessions, settings?.workoutSchedule ?? []),
     [completedSessions, settings?.workoutSchedule]
   );
 
@@ -107,17 +106,6 @@ export function HomePage() {
   const latestWeightEntry = React.useMemo(
     () => measurements.find((m) => m.bodyWeight !== null),
     [measurements]
-  );
-
-  const legPressEx = React.useMemo(
-    () => exercises.find((e) => e.seedKey === 'leg-press' || e.equipment === 'leg_press'),
-    [exercises]
-  );
-
-  const hasLegPressBaseline = Boolean(
-    settings &&
-      legPressEx &&
-      Object.values(settings.exerciseBaselines).some((b) => b.exerciseId === legPressEx.id)
   );
 
   const showBackupHint = Boolean(
@@ -153,6 +141,24 @@ export function HomePage() {
     setShowTemplatePicker(false);
   };
 
+  const handleStartAdHocWorkout = async () => {
+    setStarting(true);
+    try {
+      const session = await startAdHocWorkoutSession(db);
+      setActiveSession(session);
+      setShowTemplatePicker(false);
+      navigate('/workout');
+    } catch (err) {
+      pushToast({
+        title: 'Не удалось начать тренировку',
+        description: err instanceof Error ? err.message : 'Ошибка старта',
+        tone: 'error'
+      });
+    } finally {
+      setStarting(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Page header */}
@@ -162,7 +168,7 @@ export function HomePage() {
             GymTrack
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Full Body A/B/C · {formatRussianDate(new Date(), 'EEEE, d MMMM')}
+            Дневник тренировок · {formatRussianDate(new Date(), 'EEEE, d MMMM')}
           </p>
         </div>
         <Button
@@ -204,30 +210,28 @@ export function HomePage() {
 
       {/* Next scheduled workout card */}
       <Card>
-        <CardHeader>
-          <div>
-            <span className="text-xs font-medium uppercase tracking-wider text-[var(--accent-text)]">
-              Следующая по циклу
-            </span>
-            <CardTitle className="mt-0.5 text-xl">
-              {nextTemplate ? nextTemplate.name : 'Программа не задана'}
-            </CardTitle>
-            {nextTemplate?.description && (
-              <p className="text-sm text-[var(--text-secondary)]">{nextTemplate.description}</p>
-            )}
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowTemplatePicker(true)}
-            className="shrink-0"
-          >
-            Выбрать день
-          </Button>
-        </CardHeader>
-
-        {nextTemplate && (
+        {nextTemplate ? (
           <>
+            <CardHeader>
+              <div>
+                <span className="text-xs font-medium uppercase tracking-wider text-[var(--accent-text)]">
+                  Следующая по циклу
+                </span>
+                <CardTitle className="mt-0.5 text-xl">{nextTemplate.name}</CardTitle>
+                {nextTemplate.description && (
+                  <p className="text-sm text-[var(--text-secondary)]">{nextTemplate.description}</p>
+                )}
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowTemplatePicker(true)}
+                className="shrink-0"
+              >
+                Выбрать день
+              </Button>
+            </CardHeader>
+
             <div className="mb-4 grid grid-cols-3 gap-2">
               <div className="rounded-xl bg-[var(--bg-secondary)] p-2.5">
                 <span className="block text-[11px] text-[var(--text-secondary)]">Упражнений</span>
@@ -262,6 +266,42 @@ export function HomePage() {
               <Play className="h-5 w-5" aria-hidden="true" />
               {activeSession ? 'Сначала завершите текущую' : 'Начать тренировку'}
             </Button>
+          </>
+        ) : (
+          <>
+            <CardHeader>
+              <div>
+                <span className="text-xs font-medium uppercase tracking-wider text-[var(--accent-text)]">
+                  Быстрый старт
+                </span>
+                <CardTitle className="mt-0.5 text-xl">Программа ещё не задана</CardTitle>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  Создайте собственные тренировочные дни или запустите свободную тренировку прямо сейчас.
+                </p>
+              </div>
+            </CardHeader>
+
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button
+                variant="primary"
+                size="lg"
+                className="flex-1"
+                disabled={starting || Boolean(activeSession)}
+                onClick={() => void handleStartAdHocWorkout()}
+              >
+                <Play className="h-5 w-5" aria-hidden="true" />
+                {activeSession ? 'Сначала завершите текущую' : 'Свободная тренировка'}
+              </Button>
+              <Button
+                variant="secondary"
+                size="lg"
+                className="flex-1"
+                onClick={() => navigate('/program')}
+              >
+                <Plus className="h-5 w-5" aria-hidden="true" />
+                Создать программу
+              </Button>
+            </div>
           </>
         )}
       </Card>
@@ -319,7 +359,7 @@ export function HomePage() {
           })}
         </div>
         <p className="mt-2.5 text-xs text-[var(--text-secondary)]">
-          Пропуск запланированного дня не сбрасывает цикл A → B → C.
+          Пропуск запланированного дня не сбрасывает ваш тренировочный цикл.
         </p>
       </Card>
 
@@ -362,27 +402,20 @@ export function HomePage() {
         </Card>
       )}
 
-      {/* Local Setup & Leg Press Baseline quick prompt (when unconfigured) */}
-      {settings && (!settings.userProfile.isConfigured || !hasLegPressBaseline) && (
+      {/* Optional local profile setup hint (when unconfigured) */}
+      {settings && !settings.userProfile.isConfigured && (
         <Card>
           <CardHeader className="mb-2">
-            <CardTitle className="text-sm">Локальная настройка параметров</CardTitle>
+            <CardTitle className="text-sm">Персональные настройки</CardTitle>
             <Badge variant="muted">На устройстве</Badge>
           </CardHeader>
           <p className="text-xs text-[var(--text-secondary)]">
-            Заполните антропометрию и при необходимости уточните способ учёта веса в жиме ногами (блины vs блины + платформа {formatNumber(settings.legPressBaseWeight)} кг).
+            Укажите свой профиль, расписание тренировок и настройки тренажёров. Все данные хранятся только локально.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {!settings.userProfile.isConfigured && (
-              <Button variant="secondary" size="sm" onClick={() => navigate('/settings')}>
-                Заполнить профиль
-              </Button>
-            )}
-            {legPressEx && !hasLegPressBaseline && (
-              <Button variant="secondary" size="sm" onClick={() => setShowLegPressModal(true)}>
-                Калибровать жим ногами
-              </Button>
-            )}
+            <Button variant="secondary" size="sm" onClick={() => navigate('/settings')}>
+              Настроить профиль
+            </Button>
           </div>
         </Card>
       )}
@@ -571,15 +604,22 @@ export function HomePage() {
               </div>
             );
           })}
+          <div className="border-t border-[var(--border-subtle)] pt-2">
+            <Button
+              variant="secondary"
+              size="md"
+              className="w-full"
+              disabled={starting || Boolean(activeSession)}
+              onClick={() => void handleStartAdHocWorkout()}
+            >
+              <Play className="h-4 w-4" aria-hidden="true" />
+              Свободная тренировка (без шаблона)
+            </Button>
+          </div>
         </div>
       </ModalDialog>
 
       <BodyMeasurementModal open={showBodyModal} onClose={() => setShowBodyModal(false)} />
-      <LegPressBaselineModal
-        open={showLegPressModal}
-        onClose={() => setShowLegPressModal(false)}
-        legPressExerciseId={legPressEx?.id ?? null}
-      />
     </div>
   );
 }

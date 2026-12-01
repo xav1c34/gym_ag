@@ -64,7 +64,7 @@ export function ProgressPage() {
   const [inspectedPoint, setInspectedPoint] = React.useState<ExerciseProgressPoint | null>(null);
 
   const [musclePeriod, setMusclePeriod] = React.useState<'plan' | '7' | '30' | '90' | 'all'>('plan');
-  const [selectedMuscle, setSelectedMuscle] = React.useState<MuscleGroup | null>('chest');
+  const [selectedMuscle, setSelectedMuscle] = React.useState<MuscleGroup | null>(null);
   const [showBodyModal, setShowBodyModal] = React.useState(false);
 
   const exercises = useLiveQuery(
@@ -584,7 +584,7 @@ export function ProgressPage() {
               onSelectMuscle={setSelectedMuscle}
             />
 
-            {selectedMuscleEntry && (
+            {selectedMuscleEntry ? (
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-[var(--text-primary)]">
@@ -614,6 +614,10 @@ export function ProgressPage() {
                   </ul>
                 )}
               </div>
+            ) : (
+              <p className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 text-xs text-[var(--text-secondary)]">
+                Выберите мышечную группу на схеме или в таблице ниже, чтобы увидеть подробную разбивку.
+              </p>
             )}
           </Card>
 
