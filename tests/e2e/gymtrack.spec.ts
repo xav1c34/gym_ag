@@ -262,4 +262,66 @@ test.describe('GymTrack PWA End-to-End', () => {
     await page.getByText('Техника, ошибки и альтернативы').click();
     await expect(page.getByText(/Снимает осевую нагрузку с поясницы/i)).toBeVisible();
   });
+
+  test('scrolls tall modal dialog smoothly without chaining scroll to background page', async ({
+    page
+  }) => {
+    await page.goto('/program');
+
+    await page.getByRole('button', { name: 'Новый день' }).first().click();
+    await page.getByPlaceholder('Напр. День 1').fill('Длинный день');
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Редактор: Длинный день' })).toBeVisible();
+
+    const exercisesToAdd = [
+      'Наклонный жим в Смите',
+      'Жим ногами',
+      'Горизонтальная тяга',
+      'Сгибание ноги в нижнем блоке',
+      'Отведения рук в стороны',
+      'Разгибание рук на блоке, V-рукоятка'
+    ];
+    for (const name of exercisesToAdd) {
+      await page.getByRole('button', { name: 'Добавить' }).click();
+      await page.getByPlaceholder('Поиск...').fill(name);
+      await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+    }
+
+    const dialogMetrics = await page.evaluate(() => {
+      const d = document.querySelector('dialog[open]') as HTMLDialogElement | null;
+      if (!d) return null;
+      const cs = window.getComputedStyle(d);
+      return {
+        scrollHeight: d.scrollHeight,
+        clientHeight: d.clientHeight,
+        overflowY: cs.overflowY,
+        overscrollBehavior: cs.overscrollBehavior,
+        bgScrollYBefore: window.scrollY
+      };
+    });
+
+    expect(dialogMetrics).not.toBeNull();
+    expect(dialogMetrics!.scrollHeight).toBeGreaterThan(dialogMetrics!.clientHeight);
+    expect(dialogMetrics!.overflowY).toBe('auto');
+    expect(dialogMetrics!.overscrollBehavior).toBe('contain');
+
+    // Scroll down inside the open modal dialog
+    const saveBtn = page.getByRole('button', { name: 'Сохранить' });
+    await saveBtn.scrollIntoViewIfNeeded();
+    await expect(saveBtn).toBeVisible();
+
+    const afterScroll = await page.evaluate(() => {
+      const d = document.querySelector('dialog[open]') as HTMLDialogElement | null;
+      return {
+        dialogScrollTop: d?.scrollTop ?? 0,
+        bgScrollYAfter: window.scrollY
+      };
+    });
+
+    expect(afterScroll.dialogScrollTop).toBeGreaterThan(50);
+    expect(afterScroll.bgScrollYAfter).toBe(dialogMetrics!.bgScrollYBefore);
+
+    await saveBtn.click();
+    await expect(page.getByRole('heading', { name: 'Длинный день', exact: true })).toBeVisible();
+  });
 });

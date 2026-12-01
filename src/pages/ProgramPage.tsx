@@ -922,7 +922,7 @@ export function ProgramPage() {
             value={pickerSearch}
             onChange={(e) => setPickerSearch(e.target.value)}
           />
-          <div className="max-h-80 space-y-1.5 overflow-y-auto">
+          <div className="max-h-80 space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y">
             {filteredPickerExercises.map((ex) => (
               <button
                 key={ex.id}

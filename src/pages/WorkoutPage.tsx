@@ -461,7 +461,7 @@ export function WorkoutPage() {
               className="pl-9"
             />
           </div>
-          <div className="max-h-80 space-y-1.5 overflow-y-auto">
+          <div className="max-h-80 space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y">
             {exercises
               .filter((e) => {
                 if (e.archived) return false;

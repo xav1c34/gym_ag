@@ -763,7 +763,7 @@ export function HistoryPage() {
             </div>
           </div>
 
-          <div className="max-h-60 space-y-2 overflow-y-auto">
+          <div className="max-h-60 space-y-2 overflow-y-auto overscroll-contain touch-pan-y">
             {retroRows.map((row, idx) => (
               <div
                 key={`${row.exerciseId}-${idx}`}

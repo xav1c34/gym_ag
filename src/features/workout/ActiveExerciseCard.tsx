@@ -883,7 +883,7 @@ export function ActiveExerciseCard({
               onChange={(e) => setReplaceSearch(e.target.value)}
             />
           </search>
-          <div className="max-h-80 space-y-1.5 overflow-y-auto">
+          <div className="max-h-80 space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y">
             {filteredAlternatives.map((cand) => {
               const isAlt = altIds.has(cand.id);
               return (

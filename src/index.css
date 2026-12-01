@@ -127,7 +127,12 @@ textarea {
 
 /* Native <dialog> modal scroll containment (prevent background scroll chaining) */
 dialog:modal {
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scroll-padding-top: 5.5rem;
   color: var(--text-primary);
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
@@ -138,6 +143,7 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
+  touch-action: none;
   background-color: rgba(0, 0, 0, 0.72);
   backdrop-filter: blur(4px);
 }
