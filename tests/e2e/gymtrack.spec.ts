@@ -183,4 +183,17 @@ test.describe('GymTrack PWA End-to-End', () => {
     await expect(page.getByRole('heading', { name: 'Тренировка A' })).toBeVisible();
     await context.setOffline(false);
   });
+
+  test('filters expanded exercise library by muscle and equipment cleanly', async ({ page }) => {
+    await page.goto('/program');
+    await page.getByRole('button', { name: 'Упражнения (70)' }).click();
+    await expect(page.getByText('Найдено: 70')).toBeVisible();
+
+    await page.getByLabel('Фильтр по мышечной группе').selectOption('back');
+    await page.getByLabel('Фильтр по оборудованию').selectOption('machine');
+    await page.getByPlaceholder('Поиск упражнения или тренажёра...').fill('Тяга Т-грифа');
+    await expect(page.getByRole('heading', { name: 'Тяга Т-грифа с упором в грудь' })).toBeVisible();
+    await page.getByText('Техника, ошибки и альтернативы').click();
+    await expect(page.getByText(/Снимает осевую нагрузку с поясницы/i)).toBeVisible();
+  });
 });

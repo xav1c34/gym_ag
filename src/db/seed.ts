@@ -135,6 +135,21 @@ async function ensureSeededExercisesInTx(
     await targetDb.exercises.bulkAdd(toAdd);
   }
 
+  // Merge newly added seed alternative links into existing seeded exercises without touching user edits
+  const blueprintMap = new Map(SEED_EXERCISES.map((bp) => [bp.seedKey, bp]));
+  for (const ex of existingExercises) {
+    if (!ex.seedKey) continue;
+    const bp = blueprintMap.get(ex.seedKey);
+    if (!bp) continue;
+    const resolvedAlts = bp.alternativeSeedKeys
+      .map((key) => seedKeyToId.get(key))
+      .filter((id): id is string => Boolean(id));
+    const mergedAlts = Array.from(new Set([...ex.alternativeExerciseIds, ...resolvedAlts]));
+    if (mergedAlts.length > ex.alternativeExerciseIds.length) {
+      await targetDb.exercises.update(ex.id, { alternativeExerciseIds: mergedAlts });
+    }
+  }
+
   return seedKeyToId;
 }
 
@@ -192,7 +207,14 @@ export async function ensureDatabaseSeeded(targetDb: GymTrackDatabase = db): Pro
         const existingExercises = await targetDb.exercises.toArray();
         const existingTemplates = await targetDb.workoutTemplates.toArray();
 
-        if (existingSettings && existingExercises.length > 0) {
+        const existingSeedKeys = new Set(
+          existingExercises.map((ex) => ex.seedKey).filter((k): k is string => Boolean(k))
+        );
+        const hasMissingSeedExercises = SEED_EXERCISES.some(
+          (bp) => !existingSeedKeys.has(bp.seedKey)
+        );
+
+        if (existingSettings && existingExercises.length > 0 && !hasMissingSeedExercises) {
           return;
         }
 

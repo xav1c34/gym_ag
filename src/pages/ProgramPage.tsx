@@ -80,6 +80,7 @@ export function ProgramPage() {
   // Library state
   const [libSearch, setLibSearch] = React.useState('');
   const [libMuscleFilter, setLibMuscleFilter] = React.useState<string>('all');
+  const [libEquipmentFilter, setLibEquipmentFilter] = React.useState<string>('all');
   const [showArchived, setShowArchived] = React.useState(false);
   const [editingExercise, setEditingExercise] = React.useState<Exercise | null>(null);
   const [showExerciseForm, setShowExerciseForm] = React.useState(false);
@@ -249,14 +250,22 @@ export function ProgramPage() {
 
   const filteredLibrary = exercises.filter((ex) => {
     if (!showArchived && ex.archived) return false;
-    if (libMuscleFilter !== 'all' && !ex.primaryMuscles.includes(libMuscleFilter as MuscleGroup)) {
+    if (
+      libMuscleFilter !== 'all' &&
+      !ex.primaryMuscles.includes(libMuscleFilter as MuscleGroup) &&
+      !ex.secondaryMuscles.includes(libMuscleFilter as MuscleGroup)
+    ) {
+      return false;
+    }
+    if (libEquipmentFilter !== 'all' && ex.equipment !== libEquipmentFilter) {
       return false;
     }
     if (libSearch.trim()) {
       const q = libSearch.trim().toLowerCase();
       return (
         ex.name.toLowerCase().includes(q) ||
-        EQUIPMENT_LABELS[ex.equipment].toLowerCase().includes(q)
+        EQUIPMENT_LABELS[ex.equipment].toLowerCase().includes(q) ||
+        ex.primaryMuscles.some((m) => MUSCLE_LABELS[m].toLowerCase().includes(q))
       );
     }
     return true;
@@ -427,12 +436,11 @@ export function ProgramPage() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Select
                 aria-label="Фильтр по мышечной группе"
                 value={libMuscleFilter}
                 onChange={(e) => setLibMuscleFilter(e.target.value)}
-                className="flex-1 min-w-[160px]"
               >
                 <option value="all">Все мышечные группы</option>
                 {Object.entries(MUSCLE_LABELS).map(([k, label]) => (
@@ -441,6 +449,23 @@ export function ProgramPage() {
                   </option>
                 ))}
               </Select>
+              <Select
+                aria-label="Фильтр по оборудованию"
+                value={libEquipmentFilter}
+                onChange={(e) => setLibEquipmentFilter(e.target.value)}
+              >
+                <option value="all">Любое оборудование</option>
+                {Object.entries(EQUIPMENT_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+                Найдено: {filteredLibrary.length}
+              </span>
               <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs">
                 <input
                   type="checkbox"
@@ -511,7 +536,34 @@ export function ProgramPage() {
                     )}
                   </div>
                 </div>
-                <p className="mt-2 text-xs text-[var(--text-secondary)]">{ex.instructions}</p>
+                <details className="mt-2.5 text-xs">
+                  <summary className="cursor-pointer font-medium text-[var(--accent-text)]">
+                    Техника, ошибки и альтернативы
+                  </summary>
+                  <div className="mt-2 space-y-2 border-t border-[var(--border-subtle)] pt-2 text-[var(--text-secondary)]">
+                    <p>
+                      <strong className="text-[var(--text-primary)]">Техника:</strong> {ex.instructions}
+                    </p>
+                    <p>
+                      <strong className="text-[var(--text-primary)]">Ошибки:</strong> {ex.commonMistakes}
+                    </p>
+                    {ex.secondaryMuscles.length > 0 && (
+                      <p>
+                        <strong className="text-[var(--text-primary)]">Второстепенные:</strong>{' '}
+                        {ex.secondaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')}
+                      </p>
+                    )}
+                    {ex.alternativeExerciseIds.length > 0 && (
+                      <p>
+                        <strong className="text-[var(--text-primary)]">Альтернативы:</strong>{' '}
+                        {ex.alternativeExerciseIds
+                          .map((altId) => exerciseMap.get(altId)?.name)
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                </details>
               </Card>
             ))}
           </div>

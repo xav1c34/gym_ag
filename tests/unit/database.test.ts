@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { SEED_EXERCISES } from '@/data/exercises';
 import { GymTrackDatabase } from '@/db/database';
 import {
   completeWorkoutSession,
@@ -39,7 +40,15 @@ describe('IndexedDB seeding, cycle, history safety, and backup', () => {
 
     const exercises = await testDb.exercises.toArray();
     const templates = await getAllTemplates(testDb);
-    expect(exercises.length).toBeGreaterThanOrEqual(26);
+    expect(exercises.length).toBe(SEED_EXERCISES.length);
+    const seedKeySet = new Set(exercises.map((e) => e.seedKey));
+    expect(seedKeySet.size).toBe(SEED_EXERCISES.length);
+    const exerciseIdSet = new Set(exercises.map((e) => e.id));
+    for (const ex of exercises) {
+      for (const altId of ex.alternativeExerciseIds) {
+        expect(exerciseIdSet.has(altId)).toBe(true);
+      }
+    }
     expect(templates.map((t) => t.name)).toEqual(['Тренировка A', 'Тренировка B', 'Тренировка C']);
     expect(countTemplateWorkingSets(templates[0]!)).toBe(19);
     expect(countTemplateWorkingSets(templates[1]!)).toBe(17);
@@ -105,5 +114,19 @@ describe('IndexedDB seeding, cycle, history safety, and backup', () => {
 
     const replaceResult = await importBackupPayload(validated.payload!, 'replace', testDb);
     expect(replaceResult.importedExercises).toBe(payload.exercises.length);
+  });
+
+  it('incrementally adds newly introduced library exercises to an existing DB without duplicating old ones', async () => {
+    const testDb = createTestDb('incremental-topup');
+    await ensureDatabaseSeeded(testDb);
+
+    // Simulate older DB state by deleting 5 newer exercises while keeping settings and templates
+    const allEx = await testDb.exercises.toArray();
+    const removed = allEx.slice(-5);
+    await testDb.exercises.bulkDelete(removed.map((e) => e.id));
+    expect(await testDb.exercises.count()).toBe(SEED_EXERCISES.length - 5);
+
+    await ensureDatabaseSeeded(testDb);
+    expect(await testDb.exercises.count()).toBe(SEED_EXERCISES.length);
   });
 });
