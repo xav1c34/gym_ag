@@ -1,0 +1,202 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+
+  --bg-primary: #09090b;
+  --bg-card: #18181b;
+  --bg-secondary: #27272a;
+  --bg-elevated: #1f1f24;
+  --border-subtle: #303036;
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --accent: #a3e635;
+  --accent-contrast: #09090b;
+  --accent-text: #a3e635;
+  --accent-muted: rgba(163, 230, 53, 0.14);
+  --error: #ef4444;
+  --error-muted: rgba(239, 68, 68, 0.16);
+  --warning: #f59e0b;
+  --warning-muted: rgba(245, 158, 11, 0.16);
+  --focus-ring: #a3e635;
+  --target-size: 44px;
+  --nav-height: 4.5rem;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]),
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-primary: #f4f4f5;
+  --bg-card: #ffffff;
+  --bg-secondary: #e4e4e7;
+  --bg-elevated: #f9fafb;
+  --border-subtle: #d4d4d8;
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --accent: #a3e635;
+  --accent-contrast: #09090b;
+  --accent-text: #4d7c0f;
+  --accent-muted: rgba(132, 204, 22, 0.18);
+  --error: #dc2626;
+  --error-muted: rgba(220, 38, 38, 0.12);
+  --warning: #d97706;
+  --warning-muted: rgba(217, 119, 6, 0.14);
+  --focus-ring: #4d7c0f;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light dark"]) {
+  color-scheme: light dark;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border-subtle: #52525b;
+  }
+  :root[data-theme="light"] {
+    --border-subtle: #71717a;
+  }
+}
+
+html {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + 4rem);
+}
+
+body {
+  margin: 0;
+  min-block-size: 100dvh;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+
+img,
+svg,
+video {
+  max-inline-size: 100%;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+/* Prevent iOS Safari zoom on input focus (>= 16px) and enforce touch target floors */
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: max(1rem, 1em);
+  color: var(--text-primary);
+}
+
+button,
+[role="button"],
+a[href],
+select,
+input:not([type="checkbox"], [type="radio"]),
+textarea {
+  min-block-size: var(--target-size);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native <dialog> modal scroll containment (prevent background scroll chaining) */
+dialog:modal {
+  overscroll-behavior: contain;
+  color: var(--text-primary);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  max-inline-size: min(36rem, calc(100dvw - 1.5rem));
+  max-block-size: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.safe-bottom-nav {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+}
+
+.safe-top-bar {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+}
+
+.main-scroll-pad {
+  padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + 5.5rem);
+}
+
+/* Reduced motion support via OS setting or in-app preference */
+.motion-fade {
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduce"]) .motion-interactive {
+    transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+  }
+  :root:not([data-motion="reduce"]) .motion-interactive:active {
+    transform: scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-interactive {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+}
+
+:root[data-motion="reduce"] .motion-interactive {
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+@media (forced-colors: active) {
+  :where(button, a, input, select, textarea) {
+    border: 1px solid ButtonBorder;
+  }
+  [aria-current="page"] {
+    outline: 2px solid Highlight;
+  }
+}
