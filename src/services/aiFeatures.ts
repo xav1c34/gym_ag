@@ -16,34 +16,53 @@ import { detectExercisePlateau } from '@/utils/plateau';
 import { type AiConfig } from './aiConfig';
 import { callAiStructured } from './aiClient';
 
+const clampInt = (min: number, max: number, fallback: number) =>
+  z.preprocess((val) => {
+    const n = typeof val === 'string' ? Number(val.trim()) : Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  }, z.number().int().min(min).max(max));
+
+const weekdayArraySchema = z
+  .array(z.coerce.number().int())
+  .optional()
+  .default([])
+  .transform((arr) =>
+    Array.from(new Set(arr.filter((d) => d >= 1 && d <= 7))).toSorted((a, b) => a - b)
+  );
+
 // ============================================================================
 // Feature #2: AI Program Generator / Adapter
 // ============================================================================
 
 const generatedProgramSchema = z.object({
-  title: z.string().min(1).max(120),
-  summary: z.string().min(1).max(500),
-  daysPerWeek: z.number().int().min(1).max(7),
-  schedule: z.array(z.number().int().min(1).max(7)).max(7).optional().default([]),
+  title: z.string().trim().min(1).max(160),
+  summary: z.string().trim().max(600).optional().default('Сбалансированная программа под ваш запрос.'),
+  daysPerWeek: clampInt(1, 7, 3).optional().default(3),
+  schedule: weekdayArraySchema,
   days: z
     .array(
       z.object({
-        name: z.string().min(1).max(80),
-        description: z.string().max(180).optional().default(''),
-        scheduledDays: z.array(z.number().int().min(1).max(7)).max(7).optional().default([]),
+        name: z.string().trim().min(1).max(100),
+        description: z.string().trim().max(220).optional().default(''),
+        scheduledDays: weekdayArraySchema,
         exercises: z
           .array(
             z.object({
-              exerciseKey: z.string().min(1),
-              targetSets: z.number().int().min(1).max(10),
-              minReps: z.number().int().min(1).max(50),
-              maxReps: z.number().int().min(1).max(60),
-              restSeconds: z.number().int().min(15).max(600),
-              targetRir: z.number().int().min(0).max(5).nullable().optional().default(2)
+              exerciseKey: z.string().trim().min(1),
+              targetSets: clampInt(1, 10, 3).optional().default(3),
+              minReps: clampInt(1, 50, 8).optional().default(8),
+              maxReps: clampInt(1, 60, 12).optional().default(12),
+              restSeconds: clampInt(15, 600, 120).optional().default(120),
+              targetRir: z
+                .union([z.null(), z.coerce.number().int()])
+                .optional()
+                .default(2)
+                .transform((v) => (v === null || !Number.isFinite(v) ? null : Math.min(5, Math.max(0, v))))
             })
           )
           .min(1)
-          .max(14)
+          .max(16)
       })
     )
     .min(1)
@@ -90,46 +109,53 @@ export async function generateAiProgram(params: {
   existingTemplates: WorkoutTemplate[];
 }): Promise<GeneratedProgramResult> {
   const activeExercises = params.exercises.filter((e) => !e.archived);
-  const compactCatalog = activeExercises.map((e) => ({
-    key: e.seedKey ?? e.id,
-    name: e.name,
-    primary: e.primaryMuscles.map((m) => MUSCLE_LABELS[m]),
-    eq: EQUIPMENT_LABELS[e.equipment]
-  }));
+
+  // Compact pipe-delimited table reduces prompt tokens by ~3x vs JSON arrays
+  const catalogTable = activeExercises
+    .map(
+      (e) =>
+        `${e.seedKey ?? e.id} | ${e.name} | ${e.primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')} | ${EQUIPMENT_LABELS[e.equipment]}`
+    )
+    .join('\n');
 
   const profile = params.settings?.userProfile;
-  const userContext = {
-    goal: profile?.goal || 'не указана',
-    experienceMonths: profile?.experienceMonths ?? null,
-    weeklyGoal: params.settings?.weeklyWorkoutGoal ?? 3,
-    priorityMuscles: (profile?.priorityMuscles ?? []).map((m) => MUSCLE_LABELS[m]),
-    equipmentOrBodyNotes: profile?.anthropometryNotes || 'нет',
-    currentTemplateNames: params.existingTemplates.map((t) => t.name)
-  };
+  const contextLines = [
+    `Цель пользователя: ${profile?.goal || 'не указана'}`,
+    `Стаж (мес.): ${profile?.experienceMonths ?? 'не указан'}`,
+    `Целевая частота: ${params.settings?.weeklyWorkoutGoal ?? 3} дн./нед.`,
+    `Приоритетные мышцы: ${(profile?.priorityMuscles ?? []).map((m) => MUSCLE_LABELS[m]).join(', ') || 'нет'}`,
+    `Ограничения/особенности зала: ${profile?.anthropometryNotes || 'нет'}`,
+    params.existingTemplates.length > 0
+      ? `Текущие дни в программе: ${params.existingTemplates.map((t) => t.name).join(', ')}`
+      : ''
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const systemPrompt = [
-    'Ты опытный методист силового тренинга.',
-    'Составь тренировочную программу строго в виде JSON объекта без комментариев.',
-    'Используй ТОЛЬКО ключи exerciseKey из переданного каталога exercises.',
-    'Правила схемы:',
-    '- "title": короткое название программы на русском.',
-    '- "summary": 1–2 предложения с логикой программы на русском.',
-    '- "daysPerWeek": целое 1..7.',
-    '- "schedule": массив дней недели (1=Пн .. 7=Вс).',
-    '- "days": массив от 1 до 7 дней. У каждого дня: "name", "description", "scheduledDays" (числа 1..7), "exercises" (массив объектов { "exerciseKey", "targetSets": 1..10, "minReps": 1..50, "maxReps": 1..60, "restSeconds": 30..300, "targetRir": 0..5 }).'
+    'Ты профессиональный методист силового тренинга и бодибилдинга.',
+    'Твоя задача: составить практичную тренировочную программу под запрос пользователя, строго соблюдая все ограничения и исключения из запроса (если написано "без жима лёжа" или "без верхней тяги блока" — категорически НЕ включай такие упражнения и подбери адекватную замену).',
+    '',
+    'КРИТИЧЕСКИЕ ПРАВИЛА ФОРМАТА:',
+    '1. Выведи ТОЛЬКО один валидный JSON-объект (начинай сразу с { и заканчивай }).',
+    '2. НИКАКОГО текста до/после JSON, НИКАКИХ ```json блоков, НИКАКИХ комментариев.',
+    '3. Поле exerciseKey должно ТОЧНО совпадать с ключом из первого столбца каталога упражнений ниже.',
+    '4. Не выдумывай несуществующие ключи упражнений.',
+    '',
+    'Пример точной структуры JSON:',
+    '{"title":"Верх / Низ (3 дня)","summary":"Упор на верх тела с исключением заданных движений.","daysPerWeek":3,"schedule":[1,3,5],"days":[{"name":"День 1: Верх","description":"Грудь, спина, плечи","scheduledDays":[1],"exercises":[{"exerciseKey":"incline-dumbbell-press-30","targetSets":3,"minReps":8,"maxReps":12,"restSeconds":150,"targetRir":2}]}]}'
   ].join('\n');
 
-  const userPrompt = JSON.stringify({
-    request: params.promptText.trim(),
-    userContext,
-    exercises: compactCatalog
-  });
+  const userPrompt = [
+    `ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n${params.promptText.trim()}`,
+    `\nКОНТЕКСТ ПРОФИЛЯ:\n${contextLines}`,
+    `\nКАТАЛОГ ДОСТУПНЫХ УПРАЖНЕНИЙ (exerciseKey | Название | Мышцы | Оборудование):\n${catalogTable}`
+  ].join('\n');
 
   const raw = await callAiStructured({
     config: params.config,
     schema: generatedProgramSchema,
-    temperature: 0.3,
-    maxTokens: 2500,
+    temperature: 0.25,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt }
@@ -156,9 +182,9 @@ export async function generateAiProgram(params: {
         .filter((x): x is GeneratedProgramExercise => x !== null);
 
       return {
-        name: day.name.trim(),
-        description: day.description.trim(),
-        scheduledDays: Array.from(new Set(day.scheduledDays)).toSorted((a, b) => a - b),
+        name: day.name,
+        description: day.description,
+        scheduledDays: day.scheduledDays,
         exercises: resolvedExercises
       };
     })
@@ -169,10 +195,10 @@ export async function generateAiProgram(params: {
   }
 
   return {
-    title: raw.title.trim(),
-    summary: raw.summary.trim(),
+    title: raw.title,
+    summary: raw.summary,
     daysPerWeek: raw.daysPerWeek,
-    schedule: Array.from(new Set(raw.schedule)).toSorted((a, b) => a - b),
+    schedule: raw.schedule,
     days: resolvedDays
   };
 }
@@ -185,9 +211,15 @@ const swapResponseSchema = z.object({
   suggestions: z
     .array(
       z.object({
-        exerciseKey: z.string().min(1),
-        reason: z.string().min(1).max(260),
-        suggestedWeightKg: z.number().min(0).max(1500).nullable().optional().default(null)
+        exerciseKey: z.string().trim().min(1),
+        reason: z.string().trim().min(1).max(280),
+        suggestedWeightKg: z
+          .union([z.null(), z.coerce.number()])
+          .optional()
+          .default(null)
+          .transform((v) =>
+            v === null || !Number.isFinite(v) || v < 0 ? null : Math.min(1500, v)
+          )
       })
     )
     .min(1)
@@ -220,7 +252,6 @@ export async function suggestSmartExerciseSwap(params: {
     (e) => !e.archived && e.id !== params.currentExercise.exerciseId
   );
 
-  // Summarize top working weight per exercise ID from completed history for weight estimation
   const maxWeightByExId = new Map<string, { weight: number; reps: number }>();
   for (const s of params.completedSets) {
     if (!s.completed || s.setType !== 'working' || s.weight <= 0) continue;
@@ -235,8 +266,7 @@ export async function suggestSmartExerciseSwap(params: {
     ...params.currentExercise.secondaryMuscles
   ]);
 
-  // Prioritize relevant muscle matches and configured alternatives so payload stays compact
-  const prioritizedCandidates = candidates
+  const prioritizedLines = candidates
     .toSorted((a, b) => {
       const aPrimary = a.primaryMuscles.some((m) => params.currentExercise.primaryMuscles.includes(m))
         ? 0
@@ -252,56 +282,53 @@ export async function suggestSmartExerciseSwap(params: {
     .slice(0, 45)
     .map((e) => {
       const hist = maxWeightByExId.get(e.id);
-      return {
-        key: e.seedKey ?? e.id,
-        name: e.name,
-        primary: e.primaryMuscles.map((m) => MUSCLE_LABELS[m]),
-        eq: EQUIPMENT_LABELS[e.equipment],
-        inSessionAlready: activeSetIds.has(e.id),
-        userLastWeightKg: hist ? hist.weight : null
-      };
-    });
+      const flags = [
+        activeSetIds.has(e.id) ? 'уже в текущей тренировке' : '',
+        hist ? `прошлый вес: ${hist.weight}кг` : ''
+      ]
+        .filter(Boolean)
+        .join(', ');
+      return `${e.seedKey ?? e.id} | ${e.name} | ${e.primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')} | ${EQUIPMENT_LABELS[e.equipment]}${flags ? ` (${flags})` : ''}`;
+    })
+    .join('\n');
 
   const currentWorkingWeights = params.previousSetsForCurrent
     .filter((s) => s.completed && s.setType === 'working')
-    .map((s) => ({ weight: s.weight, reps: s.reps }));
+    .map((s) => `${s.weight}кг×${s.reps}`)
+    .join(', ');
 
   const referenceLifts = candidates
     .filter((e) => maxWeightByExId.has(e.id))
-    .slice(0, 12)
-    .map((e) => ({
-      name: e.name,
-      eq: EQUIPMENT_LABELS[e.equipment],
-      ...maxWeightByExId.get(e.id)!
-    }));
+    .slice(0, 10)
+    .map((e) => {
+      const h = maxWeightByExId.get(e.id)!;
+      return `${e.name}: ${h.weight}кг×${h.reps}`;
+    })
+    .join('; ');
 
   const systemPrompt = [
     'Ты помогаешь атлету быстро заменить упражнение прямо посреди тренировки (тренажёр занят или дискомфорт).',
-    'Выбери 2–3 лучшие замены строго из списка candidates и прикинь разумный стартовый рабочий вес в кг.',
-    'Не предлагай упражнения с inSessionAlready=true, если есть альтернативы.',
-    'Верни JSON строго в формате:',
-    '{ "suggestions": [{ "exerciseKey": "...", "reason": "коротко на русском почему подходит", "suggestedWeightKg": число или null }] }'
+    'Выбери 2–3 лучшие замены строго из списка кандидатов и прикинь ориентировочный рабочий вес в кг на основе прошлых весов атлета (или null если данных мало).',
+    'Старайся не предлагать упражнения с пометкой "уже в текущей тренировке".',
+    'Выведи ТОЛЬКО валидный JSON-объект (без ```json и текста вне JSON):',
+    '{"suggestions":[{"exerciseKey":"incline-dumbbell-press-30","reason":"Коротко почему подходит","suggestedWeightKg":24}]}'
   ].join('\n');
 
-  const userPrompt = JSON.stringify({
-    currentExercise: {
-      name: params.currentExercise.exerciseName,
-      primary: params.currentExercise.primaryMuscles.map((m) => MUSCLE_LABELS[m]),
-      equipment: EQUIPMENT_LABELS[params.currentExercise.equipment],
-      target: `${params.currentExercise.targetSets}x${params.currentExercise.minReps}-${params.currentExercise.maxReps}`,
-      lastWorkingSets: currentWorkingWeights
-    },
-    swapReason: params.userReason.trim() || 'Тренажёр занят / нужна альтернатива',
-    userLimitations: params.anthropometryNotes || '',
-    otherUserLifts: referenceLifts,
-    candidates: prioritizedCandidates
-  });
+  const userPrompt = [
+    `Заменяем: ${params.currentExercise.exerciseName} (${params.currentExercise.primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')}, ${EQUIPMENT_LABELS[params.currentExercise.equipment]}, цель ${params.currentExercise.targetSets}×${params.currentExercise.minReps}-${params.currentExercise.maxReps})`,
+    `Прошлые рабочие подходы в нём: ${currentWorkingWeights || 'нет данных'}`,
+    `Причина замены: ${params.userReason.trim() || 'Тренажёр занят / нужна альтернатива'}`,
+    params.anthropometryNotes ? `Ограничения пользователя: ${params.anthropometryNotes}` : '',
+    referenceLifts ? `Веса в других упражнениях: ${referenceLifts}` : '',
+    `\nКандидаты (exerciseKey | Название | Мышцы | Оборудование):\n${prioritizedLines}`
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const raw = await callAiStructured({
     config: params.config,
     schema: swapResponseSchema,
     temperature: 0.25,
-    maxTokens: 900,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt }
@@ -316,7 +343,7 @@ export async function suggestSmartExerciseSwap(params: {
     seenIds.add(ex.id);
     resolved.push({
       exercise: ex,
-      reason: item.reason.trim(),
+      reason: item.reason,
       suggestedWeightKg:
         item.suggestedWeightKg !== null && item.suggestedWeightKg !== undefined
           ? roundToStep(item.suggestedWeightKg, ex.weightIncrement)
@@ -335,14 +362,14 @@ export async function suggestSmartExerciseSwap(params: {
 // ============================================================================
 
 const progressReviewSchema = z.object({
-  summary: z.string().min(1).max(900),
-  overloadRisks: z.array(z.string().min(1).max(260)).max(6).optional().default([]),
-  underloadedAreas: z.array(z.string().min(1).max(260)).max(6).optional().default([]),
+  summary: z.string().trim().min(1).max(1200),
+  overloadRisks: z.array(z.string().trim().min(1).max(300)).max(6).optional().default([]),
+  underloadedAreas: z.array(z.string().trim().min(1).max(300)).max(6).optional().default([]),
   recommendations: z
     .array(
       z.object({
-        title: z.string().min(1).max(120),
-        action: z.string().min(1).max(340),
+        title: z.string().trim().min(1).max(140),
+        action: z.string().trim().min(1).max(400),
         priority: z.enum(['high', 'medium', 'low']).optional().default('medium')
       })
     )
@@ -371,11 +398,12 @@ export async function analyzeTrainingProgressWithAi(params: {
   }
 
   const weeks = Math.max(1, params.daysBack / 7);
-  const muscleVolume = computeActualMuscleVolume(windowSessions, params.sets).map((m) => ({
-    muscle: m.label,
-    weeklyDirectSets: Math.round((m.directSets / weeks) * 10) / 10,
-    weeklyIndirectSets: Math.round((m.indirectSets / weeks) * 10) / 10
-  }));
+  const muscleVolumeLines = computeActualMuscleVolume(windowSessions, params.sets)
+    .map(
+      (m) =>
+        `${m.label}: ${Math.round((m.directSets / weeks) * 10) / 10} прям./нед, ${Math.round((m.indirectSets / weeks) * 10) / 10} косв./нед`
+    )
+    .join('\n');
 
   const sessionIds = new Set(windowSessions.map((s) => s.id));
   const windowSets = params.sets.filter((s) => sessionIds.has(s.workoutSessionId) && s.completed);
@@ -395,7 +423,6 @@ export async function analyzeTrainingProgressWithAi(params: {
     }
   }
 
-  // Per-exercise trend summary (top 18 most logged exercises in window)
   const exMap = new Map(params.exercises.map((e) => [e.id, e]));
   const statsByEx = new Map<
     string,
@@ -458,49 +485,45 @@ export async function analyzeTrainingProgressWithAi(params: {
     }
   }
 
-  const topExercises = Array.from(statsByEx.values())
+  const exerciseLines = Array.from(statsByEx.values())
     .toSorted((a, b) => b.sessions.size - a.sessions.size)
     .slice(0, 18)
-    .map((e) => ({
-      name: e.name,
-      loggedSessions: e.sessions.size,
-      lastTopSet: `${e.lastWeight}kg x ${e.lastReps}`,
-      e1rmChangeKg: Math.round((e.lastE1rm - e.firstE1rm) * 10) / 10,
-      painFlags: e.painSets,
-      plateauDetected: e.plateauDetected
-    }));
+    .map(
+      (e) =>
+        `${e.name}: ${e.sessions.size} трен., последний топ ${e.lastWeight}кг×${e.lastReps}, дельта 1ПМ ${e.lastE1rm - e.firstE1rm >= 0 ? '+' : ''}${Math.round((e.lastE1rm - e.firstE1rm) * 10) / 10}кг${e.painSets > 0 ? `, боль:${e.painSets}` : ''}${e.plateauDetected ? ', ПЛАТО' : ''}`
+    )
+    .join('\n');
 
   const recentMeasurements = params.measurements
     .filter((m) => Date.parse(m.date) >= cutoffMs)
     .slice(0, 10)
-    .map((m) => ({ date: m.date, weightKg: m.bodyWeight, sleepHours: m.sleepHours }));
+    .map((m) => `${m.date}: вес=${m.bodyWeight ?? '—'}кг, сон=${m.sleepHours ?? '—'}ч`)
+    .join('; ');
 
   const systemPrompt = [
     'Ты спортивный аналитик силовых тренировок.',
-    'Проанализируй реальную статистику атлета за выбранный период (без воды, мотивационных лозунгов и общих фраз).',
-    'Опирайся строго на цифры из отчёта: недельный объём по мышцам, динамику 1ПМ, флаги плато, средний RIR, жалобы на боль и частоту тренировок.',
-    'Верни строго JSON объект:',
-    '{ "summary": "2-3 предложения с главным выводом", "overloadRisks": ["риск перегруза/боли/RIR 0..."], "underloadedAreas": ["недогруженные группы мышц..."], "recommendations": [{ "title": "Короткий заголовок", "action": "Конкретное действие с цифрами/упражнениями", "priority": "high" | "medium" | "low" }] }'
+    'Проанализируй реальную статистику атлета за выбранный период (без воды и мотивационных лозунгов).',
+    'Опирайся строго на цифры из отчёта: объём по мышцам, динамику 1ПМ, флаги ПЛАТО, средний RIR и жалобы на боль.',
+    'Выведи ТОЛЬКО один валидный JSON-объект (без ```json и текста вне JSON):',
+    '{"summary":"2-3 предложения с главным выводом","overloadRisks":["..."],"underloadedAreas":["..."],"recommendations":[{"title":"Заголовок","action":"Конкретное действие с цифрами","priority":"high"}]}'
   ].join('\n');
 
-  const userPrompt = JSON.stringify({
-    windowDays: params.daysBack,
-    workoutsCompleted: windowSessions.length,
-    actualWorkoutsPerWeek: Math.round((windowSessions.length / weeks) * 10) / 10,
-    targetWorkoutsPerWeek: params.settings?.weeklyWorkoutGoal ?? 3,
-    averageWorkingRir: avgRir,
-    goal: params.settings?.userProfile.goal || 'не указана',
-    priorityMuscles: (params.settings?.userProfile.priorityMuscles ?? []).map((m) => MUSCLE_LABELS[m]),
-    weeklyVolumeByMuscle: muscleVolume,
-    exerciseProgress: topExercises,
-    bodyMeasurements: recentMeasurements
-  });
+  const userPrompt = [
+    `Период: ${params.daysBack} дней | Тренировок: ${windowSessions.length} (${Math.round((windowSessions.length / weeks) * 10) / 10}/нед при цели ${params.settings?.weeklyWorkoutGoal ?? 3}/нед)`,
+    `Средний рабочий RIR: ${avgRir ?? 'не указан'}`,
+    `Цель: ${params.settings?.userProfile.goal || 'не указана'}`,
+    `Приоритетные мышцы: ${(params.settings?.userProfile.priorityMuscles ?? []).map((m) => MUSCLE_LABELS[m]).join(', ') || 'нет'}`,
+    `\nСредний недельный объём по мышцам:\n${muscleVolumeLines}`,
+    `\nПрогресс по упражнениям:\n${exerciseLines}`,
+    recentMeasurements ? `\nЗамеры тела/сна: ${recentMeasurements}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   return callAiStructured({
     config: params.config,
     schema: progressReviewSchema,
-    temperature: 0.3,
-    maxTokens: 1600,
+    temperature: 0.25,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt }

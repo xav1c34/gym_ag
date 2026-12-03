@@ -14,20 +14,107 @@ export function resolveChatCompletionsEndpoint(baseUrl: string): string {
   return `${clean}/chat/completions`;
 }
 
-export function extractJsonFromAiText(raw: string): string {
-  let cleaned = raw.trim();
-  // Strip optional reasoning blocks from reasoning models (e.g. DeepSeek-R1)
-  cleaned = cleaned.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+function stripReasoningAndFences(raw: string): string {
+  let text = raw.trim();
+  // Remove closed reasoning blocks emitted by reasoning models (DeepSeek-R1, Qwen, etc.)
+  text = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
+    .trim();
 
-  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  if (fenced?.[1]) {
-    cleaned = fenced[1].trim();
+  // If a closing </think> exists without a matching opening tag, keep only what follows it
+  const strayCloseThink = text.lastIndexOf('</think>');
+  if (strayCloseThink >= 0) {
+    text = text.slice(strayCloseThink + '</think>'.length).trim();
+  }
+
+  // Prefer fenced ```json ... ``` blocks when present
+  const fenceMatches = Array.from(text.matchAll(/```(?:json)?\s*([\s\S]*?)\s*```/gi));
+  if (fenceMatches.length > 0) {
+    const lastFence = fenceMatches[fenceMatches.length - 1]?.[1]?.trim();
+    if (lastFence) return lastFence;
+  }
+
+  return text;
+}
+
+function stripTrailingCommas(jsonLike: string): string {
+  return jsonLike.replace(/,\s*([}\]])/g, '$1');
+}
+
+function extractBalancedJsonObjects(text: string): string[] {
+  const candidates: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+
+    if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}') {
+      if (depth > 0) {
+        depth -= 1;
+        if (depth === 0 && start >= 0) {
+          candidates.push(text.slice(start, i + 1));
+          start = -1;
+        }
+      }
+    }
+  }
+
+  return candidates;
+}
+
+export function extractJsonFromAiText(raw: string): string {
+  const cleaned = stripReasoningAndFences(raw);
+  const candidates = extractBalancedJsonObjects(cleaned);
+
+  // Prefer the last complete balanced JSON object that parses cleanly (reasoning text precedes final answer)
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const candidate = candidates[i]!;
+    try {
+      JSON.parse(candidate);
+      return candidate;
+    } catch {
+      const relaxed = stripTrailingCommas(candidate);
+      try {
+        JSON.parse(relaxed);
+        return relaxed;
+      } catch {
+        // Continue trying earlier candidates
+      }
+    }
+  }
+
+  if (candidates.length > 0) {
+    return stripTrailingCommas(candidates[candidates.length - 1]!);
   }
 
   const firstBrace = cleaned.indexOf('{');
   const lastBrace = cleaned.lastIndexOf('}');
   if (firstBrace >= 0 && lastBrace > firstBrace) {
-    return cleaned.slice(firstBrace, lastBrace + 1);
+    return stripTrailingCommas(cleaned.slice(firstBrace, lastBrace + 1));
   }
   return cleaned;
 }
@@ -68,7 +155,7 @@ async function postChatCompletion(
   const body: Record<string, unknown> = {
     model: config.model.trim(),
     messages,
-    temperature: options.temperature ?? 0.3
+    temperature: options.temperature ?? 0.25
   };
   if (typeof options.maxTokens === 'number') {
     body.max_tokens = options.maxTokens;
@@ -101,7 +188,7 @@ export async function callAiStructured<T>(params: {
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), params.timeoutMs ?? 45000);
+  const timeoutId = setTimeout(() => controller.abort(), params.timeoutMs ?? 60000);
 
   try {
     let response = await postChatCompletion(params.config, params.messages, {
@@ -111,19 +198,14 @@ export async function callAiStructured<T>(params: {
       signal: controller.signal
     });
 
-    // Some OpenAI-compatible gateways/models reject response_format=json_object with 400/422
+    // Retry once without response_format if the gateway/model rejects json_object (400/422)
     if (response.status === 400 || response.status === 422) {
-      const errPreview = await response.text().catch(() => '');
-      if (/response_format|json_object|unsupported/i.test(errPreview)) {
-        response = await postChatCompletion(params.config, params.messages, {
-          useJsonFormat: false,
-          temperature: params.temperature,
-          maxTokens: params.maxTokens,
-          signal: controller.signal
-        });
-      } else {
-        throw new Error(mapHttpError(response.status, errPreview, params.config.apiKey));
-      }
+      response = await postChatCompletion(params.config, params.messages, {
+        useJsonFormat: false,
+        temperature: params.temperature,
+        maxTokens: params.maxTokens,
+        signal: controller.signal
+      });
     }
 
     if (!response.ok) {
@@ -132,10 +214,17 @@ export async function callAiStructured<T>(params: {
     }
 
     const payload = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+      choices?: Array<{
+        finish_reason?: string | null;
+        message?: {
+          content?: string | Array<{ text?: string }> | null;
+          reasoning_content?: string | null;
+        };
+      }>;
     };
 
-    const rawContent = payload.choices?.[0]?.message?.content;
+    const choice = payload.choices?.[0];
+    const rawContent = choice?.message?.content;
     const textContent =
       typeof rawContent === 'string'
         ? rawContent
@@ -143,21 +232,39 @@ export async function callAiStructured<T>(params: {
           ? rawContent.map((part) => part.text ?? '').join('')
           : '';
 
-    if (!textContent.trim()) {
+    const fallbackReasoning =
+      !textContent.trim() && typeof choice?.message?.reasoning_content === 'string'
+        ? choice.message.reasoning_content
+        : '';
+
+    const combinedText = textContent.trim() ? textContent : fallbackReasoning;
+
+    if (!combinedText.trim()) {
       throw new Error('Модель вернула пустой ответ.');
     }
 
-    const jsonText = extractJsonFromAiText(textContent);
+    const jsonText = extractJsonFromAiText(combinedText);
     let parsedJson: unknown;
     try {
       parsedJson = JSON.parse(jsonText);
     } catch {
-      throw new Error('Модель вернула ответ не в формате JSON. Попробуйте другую модель или повторите запрос.');
+      if (choice?.finish_reason === 'length') {
+        throw new Error(
+          'Ответ модели оборвался из-за лимита длины (finish_reason=length). Попробуйте уточнить запрос или выбрать более быструю модель.'
+        );
+      }
+      const preview = redactErrorText(combinedText.replace(/\s+/g, ' ').trim(), params.config.apiKey).slice(0, 90);
+      throw new Error(
+        `Модель вернула ответ не в формате JSON (${preview || 'пусто'}). Попробуйте повторить запрос или сменить модель.`
+      );
     }
 
     const validated = params.schema.safeParse(parsedJson);
     if (!validated.success) {
-      throw new Error('Структура ответа ИИ не совпала с ожидаемой схемой. Попробуйте ещё раз.');
+      const firstIssue = validated.error.issues[0];
+      throw new Error(
+        `Структура ответа ИИ не подошла (${firstIssue?.path.join('.') || 'формат'}). Попробуйте повторить запрос.`
+      );
     }
 
     return validated.data;
@@ -183,13 +290,13 @@ export async function testAiConnection(config: AiConfig): Promise<{ ok: true; la
   await callAiStructured({
     config,
     schema: pingSchema,
-    maxTokens: 32,
+    maxTokens: 256,
     temperature: 0,
-    timeoutMs: 15000,
+    timeoutMs: 20000,
     messages: [
       {
         role: 'system',
-        content: 'Ответь строго JSON объектом вида {"ok": true} без пояснений.'
+        content: 'Ответь строго JSON объектом вида {"ok": true} без пояснений и без markdown.'
       },
       {
         role: 'user',

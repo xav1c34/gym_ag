@@ -36,9 +36,15 @@ describe('AI config, OpenAI-compatible client, and secret isolation', () => {
     );
   });
 
-  it('extracts JSON from markdown fences and reasoning blocks cleanly', () => {
-    const raw = `<think>hidden reasoning</think>\n\`\`\`json\n{"ok": true, "value": 42}\n\`\`\``;
+  it('extracts JSON from markdown fences, reasoning blocks with braces, and trailing commas cleanly', () => {
+    const raw = `<think>consider {fake: 1} options</think>\n\`\`\`json\n{"ok": true, "value": 42,}\n\`\`\`\nГотово!`;
     expect(JSON.parse(extractJsonFromAiText(raw))).toEqual({ ok: true, value: 42 });
+
+    const strayCloseThink = `reasoning {x: 1} </think>\nВот ответ:\n{"ok": true, "items": [1, 2,]}`;
+    expect(JSON.parse(extractJsonFromAiText(strayCloseThink))).toEqual({
+      ok: true,
+      items: [1, 2]
+    });
   });
 
   it('stores API key only locally and never exposes it in IndexedDB JSON backups', async () => {
