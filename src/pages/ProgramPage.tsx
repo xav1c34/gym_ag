@@ -9,7 +9,8 @@ import {
   Plus,
   Search,
   Sparkles,
-  Trash2
+  Trash2,
+  Wand2
 } from 'lucide-react';
 import * as React from 'react';
 import { Badge } from '@/components/ui/Badge';
@@ -33,6 +34,7 @@ import {
   saveTemplate,
   updateExercise
 } from '@/db/repositories';
+import { AiProgramGeneratorModal } from '@/features/ai/AiProgramGeneratorModal';
 import { ProgramPresetsModal } from '@/features/program/ProgramPresetsModal';
 import { useAppStore } from '@/stores/appStore';
 import type {
@@ -51,6 +53,7 @@ import { formatNumber, parseLocalizedNumber } from '@/utils/validation';
 export function ProgramPage() {
   const pushToast = useAppStore((s) => s.pushToast);
   const refreshSettingsAndActive = useAppStore((s) => s.refreshSettingsAndActive);
+  const hasAiEnabled = useAppStore((s) => s.hasAiEnabled);
 
   const [tab, setTab] = React.useState<'program' | 'library'>('program');
 
@@ -69,6 +72,7 @@ export function ProgramPage() {
   const [editingTemplate, setEditingTemplate] = React.useState<WorkoutTemplate | null>(null);
   const [showCreateDayModal, setShowCreateDayModal] = React.useState(false);
   const [showPresetsModal, setShowPresetsModal] = React.useState(false);
+  const [showAiGenerator, setShowAiGenerator] = React.useState(false);
   const [newDayName, setNewDayName] = React.useState('');
   const [newDayDesc, setNewDayDesc] = React.useState('');
   const [exercisePickerTarget, setExercisePickerTarget] = React.useState<{
@@ -282,7 +286,13 @@ export function ProgramPage() {
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold tracking-tight">Программа и база</h1>
         {tab === 'program' ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hasAiEnabled && (
+              <Button variant="secondary" size="sm" onClick={() => setShowAiGenerator(true)}>
+                <Wand2 className="h-4 w-4" aria-hidden="true" />
+                ИИ-подбор
+              </Button>
+            )}
             <Button variant="secondary" size="sm" onClick={() => setShowPresetsModal(true)}>
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               Пресеты
@@ -341,6 +351,12 @@ export function ProgramPage() {
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
                   Выбрать готовый пресет
                 </Button>
+                {hasAiEnabled && (
+                  <Button variant="secondary" onClick={() => setShowAiGenerator(true)}>
+                    <Wand2 className="h-4 w-4" aria-hidden="true" />
+                    Собрать с ИИ
+                  </Button>
+                )}
                 <Button variant="secondary" onClick={() => setShowCreateDayModal(true)}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   Создать тренировочный день
@@ -1123,6 +1139,15 @@ export function ProgramPage() {
         hasExistingTemplates={templates.length > 0}
         exercises={exercises}
       />
+
+      {hasAiEnabled && (
+        <AiProgramGeneratorModal
+          open={showAiGenerator}
+          onClose={() => setShowAiGenerator(false)}
+          exercises={exercises}
+          existingTemplates={templates}
+        />
+      )}
     </div>
   );
 }

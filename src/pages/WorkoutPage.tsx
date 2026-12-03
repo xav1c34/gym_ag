@@ -319,6 +319,9 @@ export function WorkoutPage() {
               allExercises={exercises}
               sets={exSets}
               previousSets={lastSessionSets}
+              completedSets={completedHistoricalSets}
+              activeExerciseIds={orderedExercises.map((e) => e.exerciseId)}
+              anthropometryNotes={settings?.userProfile.anthropometryNotes}
               progression={progression}
               plateau={plateau}
               recordSummary={recordsMap.get(compKey)}
@@ -356,12 +359,13 @@ export function WorkoutPage() {
               }}
               onRemoveSet={(setId) => void removeSetById(setId, db)}
               onApplyRecommendedWeight={(w) => void handleApplyRecommendedWeight(snap.id, w)}
-              onReplaceExercise={(newEx: Exercise) => {
+              onReplaceExercise={(newEx: Exercise, suggestedWeight?: number) => {
                 void replaceExerciseInSession(
                   {
                     sessionId: activeSession.id,
                     sessionExerciseId: snap.id,
-                    newExercise: newEx
+                    newExercise: newEx,
+                    suggestedWeight
                   },
                   db
                 ).then(() => refreshSettingsAndActive());

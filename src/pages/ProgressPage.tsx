@@ -16,7 +16,9 @@ import { Select } from '@/components/ui/Input';
 import { MUSCLE_LABELS, WEEKLY_TARGET_MUSCLE_GROUPS, WEIGHT_MODE_LABELS } from '@/data/labels';
 import { db } from '@/db/database';
 import { deleteBodyMeasurement } from '@/db/repositories';
+import { AiProgressReviewCard } from '@/features/ai/AiProgressReviewCard';
 import { BodyMeasurementModal } from '@/features/settings/BodyMeasurementModal';
+import { useAppStore } from '@/stores/appStore';
 import type { MuscleGroup } from '@/types';
 import {
   buildExerciseProgressSeries,
@@ -55,6 +57,7 @@ const METRIC_LABELS: Array<{ key: ExerciseMetric; label: string; unit: string }>
 ];
 
 export function ProgressPage() {
+  const hasAiEnabled = useAppStore((s) => s.hasAiEnabled);
   const [tab, setTab] = React.useState<ProgressTab>('overview');
   const [selectedExerciseId, setSelectedExerciseId] = React.useState<string>('');
   const [selectedVariantKey, setSelectedVariantKey] = React.useState<string>('');
@@ -300,6 +303,15 @@ export function ProgressPage() {
               </React.Suspense>
             )}
           </Card>
+
+          {hasAiEnabled && (
+            <AiProgressReviewCard
+              sessions={allSessions}
+              sets={allSets}
+              exercises={exercises}
+              measurements={measurements}
+            />
+          )}
         </div>
       )}
 

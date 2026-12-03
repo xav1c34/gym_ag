@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Info,
+  Loader2,
   MessageSquare,
   MoreHorizontal,
   Plus,
@@ -22,6 +23,8 @@ import { Card } from '@/components/ui/Card';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { EQUIPMENT_LABELS, SET_TYPE_LABELS, TECHNIQUE_LABELS } from '@/data/labels';
+import { suggestSmartExerciseSwap, type AiSwapSuggestion } from '@/services/aiFeatures';
+import { useAppStore } from '@/stores/appStore';
 import type {
   EquipmentVariant,
   Exercise,
@@ -341,6 +344,9 @@ interface ActiveExerciseCardProps {
   allExercises: Exercise[];
   sets: ExerciseSet[];
   previousSets: ExerciseSet[];
+  completedSets?: ExerciseSet[];
+  activeExerciseIds?: string[];
+  anthropometryNotes?: string;
   progression: ProgressionRecommendation;
   plateau: PlateauAnalysisResult;
   recordSummary?: ExerciseRecordSummary;
@@ -356,7 +362,7 @@ interface ActiveExerciseCardProps {
   onAddSet: (setType: SetType, copyLast?: boolean) => void;
   onRemoveSet: (setId: string) => void;
   onApplyRecommendedWeight: (weight: number) => void;
-  onReplaceExercise: (newExercise: Exercise) => void;
+  onReplaceExercise: (newExercise: Exercise, suggestedWeight?: number) => void;
   onUpdateLegPressSetup: (params: {
     weightMode: WeightMode;
     equipmentBaseWeight: number;
@@ -372,6 +378,9 @@ export function ActiveExerciseCard({
   allExercises,
   sets,
   previousSets,
+  completedSets = [],
+  activeExerciseIds = [],
+  anthropometryNotes = '',
   progression,
   plateau,
   recordSummary,
@@ -390,11 +399,18 @@ export function ActiveExerciseCard({
   onReplaceExercise,
   onUpdateLegPressSetup
 }: ActiveExerciseCardProps) {
+  const aiConfig = useAppStore((s) => s.aiConfig);
+  const hasAiEnabled = useAppStore((s) => s.hasAiEnabled);
+
   const [showInfo, setShowInfo] = React.useState(false);
   const [showReplaceModal, setShowReplaceModal] = React.useState(false);
   const [showLegPressSettings, setShowLegPressSettings] = React.useState(false);
   const [showNotesEditor, setShowNotesEditor] = React.useState(false);
   const [replaceSearch, setReplaceSearch] = React.useState('');
+  const [aiSwapReason, setAiSwapReason] = React.useState('');
+  const [aiSwapLoading, setAiSwapLoading] = React.useState(false);
+  const [aiSwapError, setAiSwapError] = React.useState('');
+  const [aiSwapResults, setAiSwapResults] = React.useState<AiSwapSuggestion[] | null>(null);
 
   const [lpMeta, setLpMeta] = React.useState<LegPressSetupMeta>(
     exerciseSnapshot.legPressMeta ?? {}
@@ -870,11 +886,101 @@ export function ActiveExerciseCard({
       {/* Replace exercise mid-workout modal */}
       <ModalDialog
         open={showReplaceModal}
-        onClose={() => setShowReplaceModal(false)}
+        onClose={() => {
+          setShowReplaceModal(false);
+          setAiSwapResults(null);
+          setAiSwapError('');
+        }}
         title="Заменить упражнение"
         description="Вверху показаны подходящие альтернативы из библиотеки."
       >
         <div className="space-y-3">
+          {hasAiEnabled && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--accent-text)]" aria-hidden="true" />
+                  Подобрать замену на лету (ИИ)
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  type="text"
+                  placeholder="Напр. занято / тянет плечо"
+                  value={aiSwapReason}
+                  onChange={(e) => setAiSwapReason(e.target.value)}
+                  className="flex-1"
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={aiSwapLoading}
+                  onClick={async () => {
+                    setAiSwapLoading(true);
+                    setAiSwapError('');
+                    try {
+                      const suggestions = await suggestSmartExerciseSwap({
+                        config: aiConfig,
+                        currentExercise: exerciseSnapshot,
+                        allExercises,
+                        previousSetsForCurrent: previousSets,
+                        completedSets,
+                        activeExerciseIds,
+                        userReason: aiSwapReason,
+                        anthropometryNotes
+                      });
+                      setAiSwapResults(suggestions);
+                    } catch (err) {
+                      setAiSwapError(err instanceof Error ? err.message : 'Не удалось подобрать замену');
+                    } finally {
+                      setAiSwapLoading(false);
+                    }
+                  }}
+                >
+                  {aiSwapLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    'Подобрать'
+                  )}
+                </Button>
+              </div>
+              {aiSwapError && (
+                <p role="alert" className="text-[11px] text-[var(--error)]">
+                  {aiSwapError}
+                </p>
+              )}
+              {aiSwapResults && aiSwapResults.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {aiSwapResults.map((sug) => (
+                    <button
+                      key={sug.exercise.id}
+                      type="button"
+                      onClick={() => {
+                        onReplaceExercise(sug.exercise, sug.suggestedWeightKg ?? undefined);
+                        setShowReplaceModal(false);
+                        setAiSwapResults(null);
+                      }}
+                      className="flex min-h-[48px] w-full items-start justify-between gap-2 rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-muted)] px-3 py-2 text-left cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                          {sug.exercise.name}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{sug.reason}</p>
+                      </div>
+                      {sug.suggestedWeightKg !== null && sug.suggestedWeightKg > 0 && (
+                        <Badge variant="accent" className="shrink-0 tabular-nums">
+                          ~{formatNumber(sug.suggestedWeightKg)} кг
+                        </Badge>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <search>
             <Input
               type="search"

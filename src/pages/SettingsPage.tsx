@@ -25,6 +25,7 @@ import {
   updateSettings,
   validateBackupJson
 } from '@/db/repositories';
+import { AiSettingsCard } from '@/features/ai/AiSettingsCard';
 import { LegPressBaselineModal } from '@/features/settings/LegPressBaselineModal';
 import { useAppStore } from '@/stores/appStore';
 import type {
@@ -54,6 +55,7 @@ export function SettingsPage() {
   const storagePersistence = useAppStore((s) => s.storagePersistence);
   const setSettings = useAppStore((s) => s.setSettings);
   const setActiveSession = useAppStore((s) => s.setActiveSession);
+  const resetAiConfig = useAppStore((s) => s.resetAiConfig);
   const refreshSettingsAndActive = useAppStore((s) => s.refreshSettingsAndActive);
   const pushToast = useAppStore((s) => s.pushToast);
 
@@ -650,7 +652,10 @@ export function SettingsPage() {
         </div>
       </Card>
 
-      {/* Section 4: Data & Backup */}
+      {/* Section 4: Optional BYOK AI API */}
+      <AiSettingsCard />
+
+      {/* Section 5: Data & Backup */}
       <Card className="space-y-3">
         <CardHeader className="mb-1">
           <div className="flex items-center gap-2">
@@ -865,6 +870,7 @@ export function SettingsPage() {
                 disabled={resetConfirmText.trim().toUpperCase() !== 'СБРОС'}
                 onClick={async () => {
                   await fullResetDatabase(db);
+                  resetAiConfig();
                   setActiveSession(null);
                   await refreshSettingsAndActive();
                   setResetStep(0);

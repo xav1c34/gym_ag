@@ -342,4 +342,155 @@ test.describe('GymTrack PWA End-to-End', () => {
     await expect(page.getByRole('heading', { name: 'Тренировка B' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Тренировка C' })).toBeVisible();
   });
+
+  test('gates AI features 2, 3, and 4 behind user BYOK API settings (Polza/OpenAI) cleanly', async ({
+    page
+  }) => {
+    // Intercept Polza.ai OpenAI-compatible completions endpoint with deterministic structured JSON mocks
+    await page.route('https://api.polza.ai/api/v1/chat/completions', async (route) => {
+      const req = route.request();
+      const auth = req.headers()['authorization'];
+      expect(auth).toBe('Bearer pza_e2e_mock_key');
+      const body = JSON.parse(req.postData() ?? '{}');
+      const sysText = String(body.messages?.[0]?.content ?? '');
+      const userText = String(body.messages?.[1]?.content ?? '');
+
+      let jsonPayload: unknown = { ok: true };
+      if (userText === 'ping') {
+        jsonPayload = { ok: true };
+      } else if (sysText.includes('методист силового тренинга')) {
+        jsonPayload = {
+          title: 'ИИ Верх/Низ',
+          summary: 'Собранная программа под гантели и блоки',
+          daysPerWeek: 2,
+          schedule: [1, 4],
+          days: [
+            {
+              name: 'ИИ День 1',
+              description: 'Грудь и спина',
+              scheduledDays: [1],
+              exercises: [
+                {
+                  exerciseKey: 'incline-smith-press-30',
+                  targetSets: 2,
+                  minReps: 8,
+                  maxReps: 12,
+                  restSeconds: 120,
+                  targetRir: 2
+                }
+              ]
+            }
+          ]
+        };
+      } else if (sysText.includes('заменить упражнение')) {
+        jsonPayload = {
+          suggestions: [
+            {
+              exerciseKey: 'incline-dumbbell-press-30',
+              reason: 'Близкий угол наклона на верх груди без Смита',
+              suggestedWeightKg: 24
+            }
+          ]
+        };
+      } else if (sysText.includes('аналитик силовых тренировок')) {
+        jsonPayload = {
+          summary: 'Стабильный старт цикла, рабочий объём распределён ровно.',
+          overloadRisks: ['Следите за усталостью плечевых суставов на жимах'],
+          underloadedAreas: ['Стоит добавить 2 подхода на заднюю дельту'],
+          recommendations: [
+            {
+              title: 'Плавная прогрессия',
+              action: 'Сохраните шаг +2 кг после 2 недель стабильной техники с RIR 2.',
+              priority: 'medium'
+            }
+          ]
+        };
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(jsonPayload) } }]
+        })
+      });
+    });
+
+    // 1. Without an API key, AI features stay hidden
+    await page.goto('/program');
+    await expect(page.getByRole('button', { name: 'ИИ-подбор' })).toHaveCount(0);
+    await page.goto('/progress');
+    await expect(page.getByRole('heading', { name: 'ИИ-разбор объёма и плато' })).toHaveCount(0);
+
+    // 2. Configure Polza.ai key in Settings
+    await page.goto('/settings');
+    await expect(page.getByLabel('Base URL')).toHaveValue('https://api.polza.ai/api/v1');
+
+    // Validation fires only on submit/blur
+    await page.getByRole('button', { name: 'Сохранить ключ' }).click();
+    await expect(page.getByText('Введите API-ключ провайдера.')).toBeVisible();
+
+    await page.getByRole('textbox', { name: 'API-ключ' }).fill('pza_e2e_mock_key');
+    await page.getByRole('button', { name: 'Проверить связь' }).click();
+    await expect(page.getByText(/Соединение успешно/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Сохранить ключ' }).click();
+    await expect(page.getByText('Включён', { exact: true })).toBeVisible();
+
+    // 3. Feature #2: AI Program Generator in /program
+    await page.getByRole('link', { name: 'Программа' }).click();
+    await page.getByRole('button', { name: 'ИИ-подбор' }).first().click();
+    await page.getByRole('textbox', { name: 'Запрос' }).fill('Хочу 2 дня на верх с упором на грудь');
+    await page.getByRole('button', { name: 'Собрать программу' }).click();
+    await expect(page.getByRole('heading', { name: 'ИИ Верх/Низ' })).toBeVisible();
+    await page.getByRole('button', { name: 'Сохранить программу' }).click();
+    await expect(page.getByRole('heading', { name: 'ИИ День 1' })).toBeVisible();
+
+    // 4. Feature #3: AI Smart Exercise Swap during active workout + weight prefill
+    await page.getByRole('link', { name: 'Главная' }).click();
+    await page.getByRole('button', { name: 'Начать тренировку' }).click();
+    await expect(page).toHaveURL(/\/workout$/);
+
+    await page.getByRole('button', { name: 'Заменить' }).click();
+    await page.getByPlaceholder('Напр. занято / тянет плечо').fill('Смит занят');
+    await page.getByRole('button', { name: 'Подобрать' }).click();
+    await expect(page.getByText('~24 кг')).toBeVisible();
+    await page
+      .getByRole('button', { name: /Жим гантелей на наклонной скамье, 30°/ })
+      .first()
+      .click();
+
+    const swappedWeight = page.getByRole('textbox', {
+      name: 'Вес (кг), подход 1, Жим гантелей на наклонной скамье, 30°'
+    });
+    await expect(swappedWeight).toHaveValue('24');
+
+    await page
+      .getByRole('button', {
+        name: 'Отметить выполненным подход 1, Жим гантелей на наклонной скамье, 30°'
+      })
+      .click();
+    await page.getByRole('button', { name: 'Завершить' }).first().click();
+    await page.getByRole('button', { name: 'Сохранить выполненные подходы' }).click();
+    await expect(page).toHaveURL(/\/history$/);
+
+    // 5. Feature #4: AI Progress Review on /progress
+    await page.getByRole('link', { name: 'Прогресс' }).click();
+    await expect(page.getByRole('heading', { name: 'ИИ-разбор объёма и плато' })).toBeVisible();
+    await page.getByRole('button', { name: 'Проанализировать логи' }).click();
+    await expect(
+      page.getByText('Стабильный старт цикла, рабочий объём распределён ровно.')
+    ).toBeVisible();
+    await expect(page.getByText('Плавная прогрессия')).toBeVisible();
+
+    // 6. Remove key -> AI controls disappear everywhere
+    await page.getByRole('link', { name: 'Настройки' }).click();
+    await page.getByRole('button', { name: 'Удалить ключ' }).click();
+    await expect(page.getByText('Не задан', { exact: true })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Прогресс' }).click();
+    await expect(page.getByRole('heading', { name: 'ИИ-разбор объёма и плато' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Программа' }).click();
+    await expect(page.getByRole('button', { name: 'ИИ-подбор' })).toHaveCount(0);
+  });
 });

@@ -167,6 +167,91 @@ export async function deleteTemplate(
   });
 }
 
+interface ResolvedTemplateDraft {
+  seedKey?: string;
+  name: string;
+  description: string;
+  scheduledDays: number[];
+  exercises: Array<{
+    exerciseId: string;
+    targetSets: number;
+    minReps: number;
+    maxReps: number;
+    restSeconds: number;
+    targetRir: number | null;
+  }>;
+}
+
+async function applyTemplateDraftsInTx(
+  params: {
+    drafts: ResolvedTemplateDraft[];
+    weeklyWorkoutGoal: number;
+    workoutSchedule: number[];
+    mode: 'replace' | 'append';
+  },
+  targetDb: GymTrackDatabase
+): Promise<WorkoutTemplate[]> {
+  return targetDb.transaction(
+    'rw',
+    targetDb.workoutTemplates,
+    targetDb.settings,
+    async () => {
+      const existingTemplates = await getAllTemplates(targetDb);
+      const startOrder =
+        params.mode === 'replace'
+          ? 0
+          : existingTemplates.reduce((acc, t) => Math.max(acc, t.cycleOrder), -1) + 1;
+
+      if (params.mode === 'replace') {
+        await targetDb.workoutTemplates.clear();
+      }
+
+      const nowIso = new Date().toISOString();
+      const createdTemplates: WorkoutTemplate[] = params.drafts.map((day, idx) => ({
+        id: createId(),
+        seedKey: params.mode === 'replace' ? day.seedKey : undefined,
+        name: day.name,
+        description: day.description,
+        cycleOrder: startOrder + idx,
+        scheduledDays: [...day.scheduledDays],
+        exercises: day.exercises.map((item, exIdx) => ({
+          id: createId(),
+          exerciseId: item.exerciseId,
+          order: exIdx,
+          targetSets: item.targetSets,
+          minReps: item.minReps,
+          maxReps: item.maxReps,
+          restSeconds: item.restSeconds,
+          targetRir: item.targetRir
+        })),
+        createdAt: nowIso,
+        updatedAt: nowIso
+      }));
+
+      if (createdTemplates.length > 0) {
+        await targetDb.workoutTemplates.bulkAdd(createdTemplates);
+      }
+
+      const settings = await targetDb.settings.get('app-settings');
+      if (settings) {
+        if (params.mode === 'replace') {
+          await targetDb.settings.update('app-settings', {
+            currentTemplateId: createdTemplates[0]?.id ?? null,
+            weeklyWorkoutGoal: params.weeklyWorkoutGoal,
+            workoutSchedule: [...params.workoutSchedule]
+          });
+        } else if (!settings.currentTemplateId && createdTemplates[0]) {
+          await targetDb.settings.update('app-settings', {
+            currentTemplateId: createdTemplates[0].id
+          });
+        }
+      }
+
+      return createdTemplates;
+    }
+  );
+}
+
 export async function applyProgramPreset(
   presetId: string,
   mode: 'replace' | 'append' = 'replace',
@@ -178,80 +263,76 @@ export async function applyProgramPreset(
   }
 
   await ensureDatabaseSeeded(targetDb);
-
-  return targetDb.transaction(
-    'rw',
-    targetDb.exercises,
-    targetDb.workoutTemplates,
-    targetDb.settings,
-    async () => {
-      const exercises = await targetDb.exercises.toArray();
-      const seedKeyToId = new Map<string, string>();
-      for (const ex of exercises) {
-        if (ex.seedKey) {
-          seedKeyToId.set(ex.seedKey, ex.id);
-        }
-      }
-
-      const existingTemplates = await getAllTemplates(targetDb);
-      const startOrder =
-        mode === 'replace'
-          ? 0
-          : existingTemplates.reduce((acc, t) => Math.max(acc, t.cycleOrder), -1) + 1;
-
-      if (mode === 'replace') {
-        await targetDb.workoutTemplates.clear();
-      }
-
-      const nowIso = new Date().toISOString();
-      const createdTemplates: WorkoutTemplate[] = preset.days.map((day, idx) => ({
-        id: createId(),
-        seedKey: mode === 'replace' ? day.seedKey : undefined,
-        name: day.name,
-        description: day.description,
-        cycleOrder: startOrder + idx,
-        scheduledDays: [...day.scheduledDays],
-        exercises: day.exercises
-          .map((item, exIdx) => {
-            const resolvedId = seedKeyToId.get(item.exerciseSeedKey);
-            if (!resolvedId) return null;
-            return {
-              id: createId(),
-              exerciseId: resolvedId,
-              order: exIdx,
-              targetSets: item.targetSets,
-              minReps: item.minReps,
-              maxReps: item.maxReps,
-              restSeconds: item.restSeconds,
-              targetRir: item.targetRir
-            };
-          })
-          .filter((x): x is NonNullable<typeof x> => x !== null),
-        createdAt: nowIso,
-        updatedAt: nowIso
-      }));
-
-      if (createdTemplates.length > 0) {
-        await targetDb.workoutTemplates.bulkAdd(createdTemplates);
-      }
-
-      const settings = await targetDb.settings.get('app-settings');
-      if (settings) {
-        if (mode === 'replace') {
-          await targetDb.settings.update('app-settings', {
-            currentTemplateId: createdTemplates[0]?.id ?? null,
-            weeklyWorkoutGoal: preset.daysPerWeek,
-            workoutSchedule: [...preset.schedule]
-          });
-        } else if (!settings.currentTemplateId && createdTemplates[0]) {
-          await targetDb.settings.update('app-settings', {
-            currentTemplateId: createdTemplates[0].id
-          });
-        }
-      }
-
-      return createdTemplates;
+  const exercises = await targetDb.exercises.toArray();
+  const seedKeyToId = new Map<string, string>();
+  for (const ex of exercises) {
+    if (ex.seedKey) {
+      seedKeyToId.set(ex.seedKey, ex.id);
     }
+  }
+
+  const drafts: ResolvedTemplateDraft[] = preset.days.map((day) => ({
+    seedKey: day.seedKey,
+    name: day.name,
+    description: day.description,
+    scheduledDays: day.scheduledDays,
+    exercises: day.exercises
+      .map((item) => {
+        const resolvedId = seedKeyToId.get(item.exerciseSeedKey);
+        if (!resolvedId) return null;
+        return {
+          exerciseId: resolvedId,
+          targetSets: item.targetSets,
+          minReps: item.minReps,
+          maxReps: item.maxReps,
+          restSeconds: item.restSeconds,
+          targetRir: item.targetRir
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+  }));
+
+  return applyTemplateDraftsInTx(
+    {
+      drafts,
+      weeklyWorkoutGoal: preset.daysPerWeek,
+      workoutSchedule: preset.schedule,
+      mode
+    },
+    targetDb
+  );
+}
+
+export async function applyGeneratedProgram(
+  params: {
+    days: Array<{
+      name: string;
+      description: string;
+      scheduledDays: number[];
+      exercises: Array<{
+        exerciseId: string;
+        targetSets: number;
+        minReps: number;
+        maxReps: number;
+        restSeconds: number;
+        targetRir: number | null;
+      }>;
+    }>;
+    weeklyWorkoutGoal: number;
+    workoutSchedule: number[];
+  },
+  mode: 'replace' | 'append' = 'replace',
+  targetDb: GymTrackDatabase = db
+): Promise<WorkoutTemplate[]> {
+  await ensureDatabaseSeeded(targetDb);
+  return applyTemplateDraftsInTx(
+    {
+      drafts: params.days,
+      weeklyWorkoutGoal: params.weeklyWorkoutGoal,
+      workoutSchedule: params.workoutSchedule,
+      mode
+    },
+    targetDb
   );
 }
 
@@ -803,6 +884,7 @@ export async function replaceExerciseInSession(
     sessionId: string;
     sessionExerciseId: string;
     newExercise: Exercise;
+    suggestedWeight?: number;
   },
   targetDb: GymTrackDatabase = db
 ): Promise<void> {
@@ -864,6 +946,13 @@ export async function replaceExerciseInSession(
       updatedEx,
       updatedEx.targetSets,
       prevSets
+    ).map((s) =>
+      prevSets.length === 0 &&
+      params.suggestedWeight !== undefined &&
+      params.suggestedWeight > 0 &&
+      s.setType === 'working'
+        ? { ...s, weight: params.suggestedWeight }
+        : s
     );
     await targetDb.exerciseSets.bulkAdd(newSets);
   });
