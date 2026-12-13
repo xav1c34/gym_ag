@@ -14,6 +14,11 @@ import {
   saveAiConfig,
   type AiConfig
 } from '@/services/aiConfig';
+import {
+  applyWaitingServiceWorkerUpdate,
+  inspectAndCheckRegistrationUpdate,
+  type UpdateCheckResult
+} from '@/services/pwaUpdate';
 import type { AppSettings, MotionPreference, ThemePreference, WorkoutSession } from '@/types';
 
 export type AppRoute = '/' | '/program' | '/progress' | '/history' | '/settings' | '/workout';
@@ -92,6 +97,10 @@ interface AppState {
   toasts: ToastMessage[];
   swNeedRefresh: boolean;
   swUpdateFn: ((reloadPage?: boolean) => Promise<void>) | null;
+  swRegistration: ServiceWorkerRegistration | null;
+  swCheckingUpdate: boolean;
+  swLastCheckedAt: string | null;
+  swLastCheckMs: number;
 
   initialize: () => Promise<void>;
   refreshSettingsAndActive: () => Promise<void>;
@@ -104,6 +113,8 @@ interface AppState {
   pushToast: (toast: Omit<ToastMessage, 'id'>) => void;
   dismissToast: (id: string) => void;
   setSwUpdateAvailable: (fn: (reloadPage?: boolean) => Promise<void>) => void;
+  setSwRegistration: (reg: ServiceWorkerRegistration | null) => void;
+  checkForSwUpdates: (manual?: boolean) => Promise<UpdateCheckResult>;
   triggerSwUpdate: () => Promise<void>;
 }
 
@@ -121,6 +132,10 @@ export const useAppStore = create<AppState>((set, get) => {
   toasts: [],
   swNeedRefresh: false,
   swUpdateFn: null,
+  swRegistration: null,
+  swCheckingUpdate: false,
+  swLastCheckedAt: null,
+  swLastCheckMs: 0,
 
   initialize: async () => {
     const availability = await checkIndexedDbAvailability();
@@ -239,8 +254,80 @@ export const useAppStore = create<AppState>((set, get) => {
 
   setSwUpdateAvailable: (fn) => set({ swNeedRefresh: true, swUpdateFn: fn }),
 
+  setSwRegistration: (reg) => set({ swRegistration: reg }),
+
+  checkForSwUpdates: async (manual = false) => {
+    const { swRegistration, swLastCheckMs, swCheckingUpdate, pushToast } = get();
+    if (swCheckingUpdate && !manual) {
+      return { status: 'up-to-date', checkedAt: new Date().toISOString(), skippedThrottle: true };
+    }
+
+    if (manual) {
+      set({ swCheckingUpdate: true });
+    }
+
+    const nowMs = Date.now();
+    try {
+      const result = await inspectAndCheckRegistrationUpdate({
+        registration: swRegistration,
+        force: manual,
+        nowMs,
+        lastCheckedMs: swLastCheckMs,
+        onWaitingDetected: (reg) => {
+          set({ swNeedRefresh: true, swRegistration: reg });
+        }
+      });
+
+      if (!result.skippedThrottle) {
+        set({
+          swLastCheckedAt: result.checkedAt,
+          swLastCheckMs: nowMs
+        });
+      }
+
+      if (manual) {
+        if (result.status === 'update-available') {
+          pushToast({
+            title: 'Доступна новая версия',
+            description: 'Нажмите «Обновить приложение», чтобы применить обновление.',
+            tone: 'info'
+          });
+        } else if (result.status === 'up-to-date') {
+          pushToast({
+            title: 'У вас актуальная версия',
+            tone: 'success'
+          });
+        } else if (result.status === 'offline') {
+          pushToast({
+            title: 'Нет подключения к интернету',
+            description: 'Обновление проверится автоматически, когда появится сеть.',
+            tone: 'warning'
+          });
+        } else if (result.status === 'unsupported') {
+          pushToast({
+            title: 'Сервис обновлений не активен',
+            description: 'Перезагрузите страницу в Safari или проверьте подключение.',
+            tone: 'info'
+          });
+        } else {
+          pushToast({
+            title: 'Не удалось проверить обновления',
+            description: 'Повторите попытку чуть позже при стабильной сети.',
+            tone: 'warning'
+          });
+        }
+      }
+
+      return result;
+    } finally {
+      if (manual) {
+        set({ swCheckingUpdate: false });
+      }
+    }
+  },
+
   triggerSwUpdate: async () => {
-    const { swUpdateFn, activeSession, pushToast } = get();
+    const { swUpdateFn, swRegistration, activeSession, pushToast } = get();
     if (activeSession?.status === 'active') {
       pushToast({
         title: 'Идёт активная тренировка',
@@ -249,9 +336,15 @@ export const useAppStore = create<AppState>((set, get) => {
       });
       return;
     }
-      if (swUpdateFn) {
-        await swUpdateFn(true);
-      }
+
+    const applied = await applyWaitingServiceWorkerUpdate({
+      updateFn: swUpdateFn,
+      registration: swRegistration
+    });
+
+    if (!applied) {
+      window.location.reload();
     }
+  }
   };
 });

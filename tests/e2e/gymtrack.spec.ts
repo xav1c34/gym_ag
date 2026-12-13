@@ -586,4 +586,35 @@ test.describe('GymTrack PWA End-to-End', () => {
     await expect(page.getByText('тег: «пантэра»')).toBeVisible();
     await expect(page.getByRole('button', { name: /Рычажный жим сидя свой/ })).toBeVisible();
   });
+
+  test('supports manual PWA update check in Settings for iPhone Home Screen installations cleanly', async ({
+    page
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/settings');
+    await page.evaluate(async () => {
+      if ('serviceWorker' in navigator) {
+        await navigator.serviceWorker.ready;
+      }
+    });
+
+    await expect(page.getByText('Приложение на iPhone и обновления')).toBeVisible();
+    await expect(page.getByText(/Сборка:/)).toBeVisible();
+    await page.getByRole('button', { name: 'Проверить обновления' }).click();
+    await expect(page.getByText('У вас актуальная версия')).toBeVisible();
+    await expect(page.getByText(/Последняя проверка:\s*\d{2}:\d{2}:\d{2}/)).toBeVisible();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(overflow).toBe(false);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });

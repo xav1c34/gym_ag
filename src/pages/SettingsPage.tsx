@@ -5,6 +5,7 @@ import {
   Download,
   FileSpreadsheet,
   HardDrive,
+  RefreshCw,
   Smartphone,
   Trash2,
   Upload
@@ -28,6 +29,7 @@ import {
 } from '@/db/repositories';
 import { AiSettingsCard } from '@/features/ai/AiSettingsCard';
 import { LegPressBaselineModal } from '@/features/settings/LegPressBaselineModal';
+import { getAppBuildTime, isStandalonePwa } from '@/services/pwaUpdate';
 import { useAppStore } from '@/stores/appStore';
 import type {
   BackupPayload,
@@ -53,12 +55,21 @@ function downloadTextFile(filename: string, content: string, mimeType: string): 
 
 export function SettingsPage() {
   const settings = useAppStore((s) => s.settings);
+  const activeSession = useAppStore((s) => s.activeSession);
   const storagePersistence = useAppStore((s) => s.storagePersistence);
+  const swNeedRefresh = useAppStore((s) => s.swNeedRefresh);
+  const swCheckingUpdate = useAppStore((s) => s.swCheckingUpdate);
+  const swLastCheckedAt = useAppStore((s) => s.swLastCheckedAt);
+  const checkForSwUpdates = useAppStore((s) => s.checkForSwUpdates);
+  const triggerSwUpdate = useAppStore((s) => s.triggerSwUpdate);
   const setSettings = useAppStore((s) => s.setSettings);
   const setActiveSession = useAppStore((s) => s.setActiveSession);
   const resetAiConfig = useAppStore((s) => s.resetAiConfig);
   const refreshSettingsAndActive = useAppStore((s) => s.refreshSettingsAndActive);
   const pushToast = useAppStore((s) => s.pushToast);
+
+  const buildTimeIso = getAppBuildTime();
+  const runningStandalone = React.useMemo(() => isStandalonePwa(), []);
 
   const exercises = useLiveQuery(() => db.exercises.toArray(), [], []);
   const legPressEx = exercises.find((e) => e.seedKey === 'leg-press' || e.equipment === 'leg_press');
@@ -638,15 +649,68 @@ export function SettingsPage() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 text-xs">
-          <div className="flex items-start gap-2">
-            <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
-            <div>
-              <p className="font-semibold text-[var(--text-primary)]">Установка на экран iPhone</p>
-              <p className="mt-0.5 text-[var(--text-secondary)]">
-                Откройте приложение в браузере Safari → нажмите кнопку «Поделиться» → выберите «На экран „Домой“». После первого запуска тренировки работают полностью без интернета.
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3.5 text-xs space-y-2.5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0">
+              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-text)]" aria-hidden="true" />
+              <div>
+                <p className="font-semibold text-[var(--text-primary)]">
+                  Приложение на iPhone и обновления
+                </p>
+                <p className="mt-0.5 text-[var(--text-secondary)]">
+                  {runningStandalone
+                    ? 'Запущено с экрана «Домой». Новые версии подтягиваются автоматически при возврате в приложение с интернетом — переустанавливать иконку не нужно, все данные сохраняются.'
+                    : 'Откройте приложение в Safari → нажмите «Поделиться» → выберите «На экран „Домой“». Обновления будут приходить прямо в иконку без потери данных.'}
+                </p>
+              </div>
+            </div>
+            <Badge variant={runningStandalone ? 'accent' : 'muted'}>
+              {runningStandalone ? 'Экран «Домой»' : 'Браузер'}
+            </Badge>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+            <div className="space-y-0.5 text-[11px] text-[var(--text-secondary)]">
+              <p>
+                Сборка:{' '}
+                <span className="font-medium text-[var(--text-primary)]">
+                  {buildTimeIso ? formatRussianDate(buildTimeIso, 'd MMM yyyy, HH:mm') : 'локальная'}
+                </span>
+              </p>
+              <p>
+                Последняя проверка:{' '}
+                <span className="font-medium text-[var(--text-primary)]">
+                  {swLastCheckedAt ? formatRussianDate(swLastCheckedAt, 'HH:mm:ss') : 'при запуске'}
+                </span>
               </p>
             </div>
+
+            {swNeedRefresh ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={Boolean(activeSession)}
+                onClick={() => void triggerSwUpdate()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Обновить приложение
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={swCheckingUpdate}
+                onClick={() => void checkForSwUpdates(true)}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${swCheckingUpdate ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {swCheckingUpdate ? 'Проверяю...' : 'Проверить обновления'}
+              </Button>
+            )}
           </div>
         </div>
       </Card>
