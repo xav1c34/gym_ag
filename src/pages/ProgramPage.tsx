@@ -16,8 +16,10 @@ import * as React from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
-import { Input, Select, Textarea } from '@/components/ui/Input';
+import { ExercisePickerContent } from '@/components/ExercisePickerContent';
+import { Input, Select } from '@/components/ui/Input';
 import { ModalDialog } from '@/components/ui/ModalDialog';
+import { NumericInput } from '@/components/ui/NumericInput';
 import {
   EQUIPMENT_LABELS,
   MUSCLE_LABELS,
@@ -26,7 +28,6 @@ import {
 } from '@/data/labels';
 import { createId, db } from '@/db/database';
 import {
-  createExercise,
   createTemplate,
   deleteExerciseFromLibrary,
   deleteTemplate,
@@ -35,20 +36,19 @@ import {
   updateExercise
 } from '@/db/repositories';
 import { AiProgramGeneratorModal } from '@/features/ai/AiProgramGeneratorModal';
+import { ExerciseFormModal } from '@/features/program/ExerciseFormModal';
 import { ProgramPresetsModal } from '@/features/program/ProgramPresetsModal';
 import { useAppStore } from '@/stores/appStore';
 import type {
   EquipmentType,
   Exercise,
-  MovementType,
-  MuscleGroup,
   TemplateExerciseItem,
-  WeightMode,
   WorkoutTemplate
 } from '@/types';
+import { filterAndRankExercises, type MuscleFilterOption } from '@/utils/exerciseSearch';
 import { countTemplateWorkingSets } from '@/utils/metrics';
 import { computePlannedProgramMuscleVolume } from '@/utils/muscleVolume';
-import { formatNumber, parseLocalizedNumber } from '@/utils/validation';
+import { formatNumber } from '@/utils/validation';
 
 export function ProgramPage() {
   const pushToast = useAppStore((s) => s.pushToast);
@@ -88,37 +88,11 @@ export function ProgramPage() {
   const [showArchived, setShowArchived] = React.useState(false);
   const [editingExercise, setEditingExercise] = React.useState<Exercise | null>(null);
   const [showExerciseForm, setShowExerciseForm] = React.useState(false);
-  const [exFormState, setExFormState] = React.useState<{
-    name: string;
-    primaryMuscle: MuscleGroup;
-    secondaryMuscle: string;
-    equipment: EquipmentType;
-    movementType: MovementType;
-    unilateral: boolean;
-    weightMode: WeightMode;
-    baseWeight: string;
-    step: string;
-    minReps: string;
-    maxReps: string;
-    restSeconds: string;
-    instructions: string;
-    commonMistakes: string;
-  }>({
-    name: '',
-    primaryMuscle: 'chest',
-    secondaryMuscle: '',
-    equipment: 'machine',
-    movementType: 'compound',
-    unilateral: false,
-    weightMode: 'standard',
-    baseWeight: '0',
-    step: '2.5',
-    minReps: '8',
-    maxReps: '12',
-    restSeconds: '120',
-    instructions: '',
-    commonMistakes: ''
-  });
+  const [customExerciseInitialName, setCustomExerciseInitialName] = React.useState('');
+  const [pendingPickerTargetForNewEx, setPendingPickerTargetForNewEx] = React.useState<{
+    templateId: string;
+    replaceItemId?: string;
+  } | null>(null);
 
   const exerciseMap = React.useMemo(
     () => new Map(exercises.map((e) => [e.id, e])),
@@ -130,94 +104,36 @@ export function ProgramPage() {
     [templates, exercises]
   );
 
-  const openNewExerciseForm = () => {
+  const openNewExerciseForm = (initialName = '') => {
     setEditingExercise(null);
-    setExFormState({
-      name: '',
-      primaryMuscle: 'chest',
-      secondaryMuscle: '',
-      equipment: 'machine',
-      movementType: 'compound',
-      unilateral: false,
-      weightMode: 'standard',
-      baseWeight: '0',
-      step: '2.5',
-      minReps: '8',
-      maxReps: '12',
-      restSeconds: '120',
-      instructions: '',
-      commonMistakes: ''
-    });
+    setCustomExerciseInitialName(initialName);
+    setPendingPickerTargetForNewEx(null);
     setShowExerciseForm(true);
   };
 
   const openEditExerciseForm = (ex: Exercise) => {
     setEditingExercise(ex);
-    setExFormState({
-      name: ex.name,
-      primaryMuscle: ex.primaryMuscles[0] ?? 'chest',
-      secondaryMuscle: ex.secondaryMuscles[0] ?? '',
-      equipment: ex.equipment,
-      movementType: ex.movementType,
-      unilateral: ex.unilateral,
-      weightMode: ex.weightMode,
-      baseWeight: String(ex.equipmentBaseWeight),
-      step: String(ex.weightIncrement),
-      minReps: String(ex.recommendedRepRange.min),
-      maxReps: String(ex.recommendedRepRange.max),
-      restSeconds: String(ex.defaultRestSeconds),
-      instructions: ex.instructions,
-      commonMistakes: ex.commonMistakes
-    });
+    setCustomExerciseInitialName('');
+    setPendingPickerTargetForNewEx(null);
     setShowExerciseForm(true);
   };
 
-  const handleSaveExercise = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!exFormState.name.trim()) return;
-
-    const payload = {
-      name: exFormState.name.trim(),
-      primaryMuscles: [exFormState.primaryMuscle],
-      secondaryMuscles: exFormState.secondaryMuscle
-        ? [exFormState.secondaryMuscle as MuscleGroup]
-        : [],
-      equipment: exFormState.equipment,
-      movementType: exFormState.movementType,
-      unilateral: exFormState.unilateral,
-      weightMode: exFormState.weightMode,
-      equipmentBaseWeight: Math.max(0, parseLocalizedNumber(exFormState.baseWeight) ?? 0),
-      weightIncrement: Math.max(0.25, parseLocalizedNumber(exFormState.step) ?? 2.5),
-      recommendedRepRange: {
-        min: Math.max(1, Math.round(parseLocalizedNumber(exFormState.minReps) ?? 8)),
-        max: Math.max(1, Math.round(parseLocalizedNumber(exFormState.maxReps) ?? 12))
-      },
-      instructions: exFormState.instructions.trim() || 'Выполняйте подконтрольно с полной амплитудой.',
-      commonMistakes: exFormState.commonMistakes.trim() || 'Следите за нейтральной спиной и отсутствием рывков.',
-      defaultRestSeconds: Math.max(15, Math.round(parseLocalizedNumber(exFormState.restSeconds) ?? 120)),
-      alternativeExerciseIds: editingExercise?.alternativeExerciseIds ?? [],
-      archived: editingExercise?.archived ?? false
-    };
-
-    if (editingExercise) {
-      await updateExercise(editingExercise.id, payload, db);
-      pushToast({ title: 'Упражнение обновлено', tone: 'success' });
-    } else {
-      await createExercise(payload, db);
-      pushToast({ title: 'Упражнение добавлено в библиотеку', tone: 'success' });
-    }
-    setShowExerciseForm(false);
-  };
-
-  const handlePickExerciseForTemplate = async (exercise: Exercise) => {
-    if (!exercisePickerTarget) return;
-    const tpl = templates.find((t) => t.id === exercisePickerTarget.templateId);
+  const handlePickExerciseForTemplate = async (
+    exercise: Exercise,
+    targetOverride?: { templateId: string; replaceItemId?: string } | null
+  ) => {
+    const target = targetOverride ?? exercisePickerTarget;
+    if (!target) return;
+    const isEditingThisTemplate = editingTemplate?.id === target.templateId;
+    const tpl = isEditingThisTemplate
+      ? editingTemplate
+      : templates.find((t) => t.id === target.templateId);
     if (!tpl) return;
 
     let nextExercises: TemplateExerciseItem[];
-    if (exercisePickerTarget.replaceItemId) {
+    if (target.replaceItemId) {
       nextExercises = tpl.exercises.map((item) =>
-        item.id === exercisePickerTarget.replaceItemId
+        item.id === target.replaceItemId
           ? {
               ...item,
               exerciseId: exercise.id,
@@ -244,41 +160,24 @@ export function ProgramPage() {
     }
 
     const updated: WorkoutTemplate = { ...tpl, exercises: nextExercises };
-    await saveTemplate(updated, db);
-    if (editingTemplate?.id === updated.id) {
-      setEditingTemplate(updated);
-    }
     setExercisePickerTarget(null);
     setPickerSearch('');
+    if (isEditingThisTemplate) {
+      setEditingTemplate(updated);
+    } else {
+      await saveTemplate(updated, db);
+    }
   };
 
-  const filteredLibrary = exercises.filter((ex) => {
-    if (!showArchived && ex.archived) return false;
-    if (
-      libMuscleFilter !== 'all' &&
-      !ex.primaryMuscles.includes(libMuscleFilter as MuscleGroup) &&
-      !ex.secondaryMuscles.includes(libMuscleFilter as MuscleGroup)
-    ) {
-      return false;
-    }
-    if (libEquipmentFilter !== 'all' && ex.equipment !== libEquipmentFilter) {
-      return false;
-    }
-    if (libSearch.trim()) {
-      const q = libSearch.trim().toLowerCase();
-      return (
-        ex.name.toLowerCase().includes(q) ||
-        EQUIPMENT_LABELS[ex.equipment].toLowerCase().includes(q) ||
-        ex.primaryMuscles.some((m) => MUSCLE_LABELS[m].toLowerCase().includes(q))
-      );
-    }
-    return true;
-  });
-
-  const filteredPickerExercises = exercises.filter(
-    (e) =>
-      !e.archived &&
-      e.name.toLowerCase().includes(pickerSearch.trim().toLowerCase())
+  const filteredLibraryMatches = React.useMemo(
+    () =>
+      filterAndRankExercises(exercises, {
+        query: libSearch,
+        muscle: libMuscleFilter as MuscleFilterOption,
+        equipment: libEquipmentFilter as EquipmentType | 'all',
+        includeArchived: showArchived
+      }),
+    [exercises, libSearch, libMuscleFilter, libEquipmentFilter, showArchived]
   );
 
   return (
@@ -303,7 +202,7 @@ export function ProgramPage() {
             </Button>
           </div>
         ) : (
-          <Button variant="primary" size="sm" onClick={openNewExerciseForm}>
+          <Button variant="primary" size="sm" onClick={() => openNewExerciseForm('')}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             Своё упражнение
           </Button>
@@ -500,7 +399,7 @@ export function ProgramPage() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-[var(--text-secondary)] tabular-nums">
-                Найдено: {filteredLibrary.length}
+                Найдено: {filteredLibraryMatches.length}
               </span>
               <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs">
                 <input
@@ -514,12 +413,13 @@ export function ProgramPage() {
           </search>
 
           <div className="space-y-2">
-            {filteredLibrary.map((ex) => (
+            {filteredLibraryMatches.map(({ exercise: ex, matchedViaAlias }) => (
               <Card key={ex.id} className={ex.archived ? 'opacity-65' : ''}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <h2 className="text-sm font-bold text-[var(--text-primary)]">{ex.name}</h2>
+                      {ex.isCustom && <Badge variant="accent">Своё</Badge>}
                       {ex.unilateral && <Badge variant="muted">Одностороннее</Badge>}
                       {ex.archived && <Badge variant="warning">В архиве</Badge>}
                     </div>
@@ -527,6 +427,7 @@ export function ProgramPage() {
                       {ex.primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')} ·{' '}
                       {EQUIPMENT_LABELS[ex.equipment]} · {ex.recommendedRepRange.min}–
                       {ex.recommendedRepRange.max} повт. · шаг {formatNumber(ex.weightIncrement)} кг
+                      {matchedViaAlias ? ` · тег: «${matchedViaAlias}»` : ''}
                     </p>
                   </div>
 
@@ -772,58 +673,50 @@ export function ProgramPage() {
                       <div className="grid grid-cols-5 gap-1.5">
                         <div>
                           <label className="block text-[10px] text-[var(--text-secondary)]">Подх.</label>
-                          <Input
-                            type="text"
-                            inputMode="numeric"
-                            value={String(item.targetSets)}
-                            onChange={(e) => {
-                              const v = parseLocalizedNumber(e.target.value);
-                              if (v !== null && v >= 1 && v <= 20) {
-                                updateItem({ targetSets: Math.round(v) });
-                              }
-                            }}
+                          <NumericInput
+                            aria-label={`Подходы, ${ex?.name ?? 'упражнение'}`}
+                            value={item.targetSets}
+                            min={1}
+                            max={20}
+                            integer
+                            fallbackValue={3}
+                            onCommit={(val) => updateItem({ targetSets: val })}
                           />
                         </div>
                         <div>
                           <label className="block text-[10px] text-[var(--text-secondary)]">Мин</label>
-                          <Input
-                            type="text"
-                            inputMode="numeric"
-                            value={String(item.minReps)}
-                            onChange={(e) => {
-                              const v = parseLocalizedNumber(e.target.value);
-                              if (v !== null && v >= 1) {
-                                updateItem({ minReps: Math.round(v) });
-                              }
-                            }}
+                          <NumericInput
+                            aria-label={`Минимум повторений, ${ex?.name ?? 'упражнение'}`}
+                            value={item.minReps}
+                            min={1}
+                            max={100}
+                            integer
+                            fallbackValue={8}
+                            onCommit={(val) => updateItem({ minReps: val })}
                           />
                         </div>
                         <div>
                           <label className="block text-[10px] text-[var(--text-secondary)]">Макс</label>
-                          <Input
-                            type="text"
-                            inputMode="numeric"
-                            value={String(item.maxReps)}
-                            onChange={(e) => {
-                              const v = parseLocalizedNumber(e.target.value);
-                              if (v !== null && v >= 1) {
-                                updateItem({ maxReps: Math.round(v) });
-                              }
-                            }}
+                          <NumericInput
+                            aria-label={`Максимум повторений, ${ex?.name ?? 'упражнение'}`}
+                            value={item.maxReps}
+                            min={1}
+                            max={100}
+                            integer
+                            fallbackValue={12}
+                            onCommit={(val) => updateItem({ maxReps: val })}
                           />
                         </div>
                         <div>
                           <label className="block text-[10px] text-[var(--text-secondary)]">Отд (с)</label>
-                          <Input
-                            type="text"
-                            inputMode="numeric"
-                            value={String(item.restSeconds)}
-                            onChange={(e) => {
-                              const v = parseLocalizedNumber(e.target.value);
-                              if (v !== null && v >= 15) {
-                                updateItem({ restSeconds: Math.round(v) });
-                              }
-                            }}
+                          <NumericInput
+                            aria-label={`Отдых в секундах, ${ex?.name ?? 'упражнение'}`}
+                            value={item.restSeconds}
+                            min={15}
+                            max={600}
+                            integer
+                            fallbackValue={120}
+                            onCommit={(val) => updateItem({ restSeconds: val })}
                           />
                         </div>
                         <div>
@@ -870,7 +763,14 @@ export function ProgramPage() {
                 <Button
                   variant="primary"
                   onClick={async () => {
-                    await saveTemplate(editingTemplate, db);
+                    const normalized: WorkoutTemplate = {
+                      ...editingTemplate,
+                      exercises: editingTemplate.exercises.map((item) => ({
+                        ...item,
+                        maxReps: Math.max(item.minReps, item.maxReps)
+                      }))
+                    };
+                    await saveTemplate(normalized, db);
                     setEditingTemplate(null);
                     pushToast({ title: 'Шаблон сохранён', tone: 'success' });
                   }}
@@ -941,197 +841,44 @@ export function ProgramPage() {
       {/* Exercise Picker for Template */}
       <ModalDialog
         open={Boolean(exercisePickerTarget)}
-        onClose={() => setExercisePickerTarget(null)}
+        onClose={() => {
+          setExercisePickerTarget(null);
+          setPickerSearch('');
+        }}
         title="Выбрать упражнение"
+        description="Поиск работает по названию, сленгу зала, мышцам и оборудованию."
       >
-        <div className="space-y-3">
-          <Input
-            type="search"
-            placeholder="Поиск..."
-            value={pickerSearch}
-            onChange={(e) => setPickerSearch(e.target.value)}
-          />
-          <div className="max-h-80 space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y">
-            {filteredPickerExercises.map((ex) => (
-              <button
-                key={ex.id}
-                type="button"
-                onClick={() => void handlePickExerciseForTemplate(ex)}
-                className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-left hover:border-[var(--accent)] cursor-pointer"
-              >
-                <span className="truncate text-sm font-semibold">{ex.name}</span>
-                <span className="shrink-0 text-xs text-[var(--text-secondary)]">
-                  {EQUIPMENT_LABELS[ex.equipment]}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <ExercisePickerContent
+          exercises={exercises}
+          search={pickerSearch}
+          onSearchChange={setPickerSearch}
+          onSelect={(ex) => void handlePickExerciseForTemplate(ex)}
+          onRequestCreateCustom={(suggestedName) => {
+            setPendingPickerTargetForNewEx(exercisePickerTarget);
+            setExercisePickerTarget(null);
+            setPickerSearch('');
+            setEditingExercise(null);
+            setCustomExerciseInitialName(suggestedName);
+            setShowExerciseForm(true);
+          }}
+        />
       </ModalDialog>
 
-      {/* Create / Edit Exercise Modal */}
-      <ModalDialog
+      <ExerciseFormModal
         open={showExerciseForm}
-        onClose={() => setShowExerciseForm(false)}
-        title={editingExercise ? 'Редактировать упражнение' : 'Новое упражнение'}
-      >
-        <form onSubmit={handleSaveExercise} className="space-y-3">
-          <div>
-            <label className="mb-1 block text-xs text-[var(--text-secondary)]">Название</label>
-            <Input
-              required
-              value={exFormState.name}
-              onChange={(e) => setExFormState({ ...exFormState, name: e.target.value })}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block text-xs text-[var(--text-secondary)]">
-                Основная мышца
-              </label>
-              <Select
-                value={exFormState.primaryMuscle}
-                onChange={(e) =>
-                  setExFormState({ ...exFormState, primaryMuscle: e.target.value as MuscleGroup })
-                }
-              >
-                {Object.entries(MUSCLE_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-[var(--text-secondary)]">
-                Второстепенная
-              </label>
-              <Select
-                value={exFormState.secondaryMuscle}
-                onChange={(e) =>
-                  setExFormState({ ...exFormState, secondaryMuscle: e.target.value })
-                }
-              >
-                <option value="">Нет</option>
-                {Object.entries(MUSCLE_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="mb-1 block text-xs text-[var(--text-secondary)]">
-                Оборудование
-              </label>
-              <Select
-                value={exFormState.equipment}
-                onChange={(e) =>
-                  setExFormState({ ...exFormState, equipment: e.target.value as EquipmentType })
-                }
-              >
-                {Object.entries(EQUIPMENT_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-[var(--text-secondary)]">
-                Способ учёта веса
-              </label>
-              <Select
-                value={exFormState.weightMode}
-                onChange={(e) =>
-                  setExFormState({ ...exFormState, weightMode: e.target.value as WeightMode })
-                }
-              >
-                <option value="standard">Стандартный вес</option>
-                <option value="plates_only">Только блины (+ платформа)</option>
-                <option value="total_with_platform">Блины + платформа</option>
-                <option value="bodyweight_plus_added">Доп. отягощение к СВ</option>
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-4 gap-2">
-            <div>
-              <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Шаг (кг)</label>
-              <Input
-                type="text"
-                inputMode="decimal"
-                value={exFormState.step}
-                onChange={(e) => setExFormState({ ...exFormState, step: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Мин повт.</label>
-              <Input
-                type="text"
-                inputMode="numeric"
-                value={exFormState.minReps}
-                onChange={(e) => setExFormState({ ...exFormState, minReps: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Макс повт.</label>
-              <Input
-                type="text"
-                inputMode="numeric"
-                value={exFormState.maxReps}
-                onChange={(e) => setExFormState({ ...exFormState, maxReps: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Отдых (с)</label>
-              <Input
-                type="text"
-                inputMode="numeric"
-                value={exFormState.restSeconds}
-                onChange={(e) => setExFormState({ ...exFormState, restSeconds: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={exFormState.unilateral}
-              onChange={(e) => setExFormState({ ...exFormState, unilateral: e.target.checked })}
-            />
-            <span>Одностороннее упражнение (учёт левой и правой стороны отдельно)</span>
-          </label>
-
-          <div>
-            <label className="mb-1 block text-xs text-[var(--text-secondary)]">Техника</label>
-            <Textarea
-              value={exFormState.instructions}
-              onChange={(e) => setExFormState({ ...exFormState, instructions: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-[var(--text-secondary)]">Типичные ошибки</label>
-            <Textarea
-              value={exFormState.commonMistakes}
-              onChange={(e) => setExFormState({ ...exFormState, commonMistakes: e.target.value })}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" onClick={() => setShowExerciseForm(false)}>
-              Отмена
-            </Button>
-            <Button type="submit" variant="primary">
-              Сохранить
-            </Button>
-          </div>
-        </form>
-      </ModalDialog>
+        onClose={() => {
+          setShowExerciseForm(false);
+          setPendingPickerTargetForNewEx(null);
+        }}
+        editingExercise={editingExercise}
+        initialName={customExerciseInitialName}
+        onSaved={async (saved) => {
+          if (pendingPickerTargetForNewEx) {
+            await handlePickExerciseForTemplate(saved, pendingPickerTargetForNewEx);
+            setPendingPickerTargetForNewEx(null);
+          }
+        }}
+      />
 
       <ProgramPresetsModal
         open={showPresetsModal}

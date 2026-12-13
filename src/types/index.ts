@@ -52,6 +52,7 @@ export interface Exercise {
   id: string;
   seedKey?: string;
   name: string;
+  aliases?: string[];
   primaryMuscles: MuscleGroup[];
   secondaryMuscles: MuscleGroup[];
   equipment: EquipmentType;

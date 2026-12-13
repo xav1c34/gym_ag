@@ -70,6 +70,7 @@ export const exerciseSchema = z.object({
   id: z.string().min(1),
   seedKey: z.string().optional(),
   name: z.string().trim().min(1, 'Укажите название упражнения').max(140),
+  aliases: z.array(z.string()).optional(),
   primaryMuscles: z.array(muscleGroupSchema).min(1),
   secondaryMuscles: z.array(muscleGroupSchema),
   equipment: equipmentTypeSchema,

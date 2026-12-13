@@ -22,6 +22,9 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { ModalDialog } from '@/components/ui/ModalDialog';
+import { NumericInput } from '@/components/ui/NumericInput';
+import { ExercisePickerContent } from '@/components/ExercisePickerContent';
+import { ExerciseFormModal } from '@/features/program/ExerciseFormModal';
 import { EQUIPMENT_LABELS, SET_TYPE_LABELS, TECHNIQUE_LABELS } from '@/data/labels';
 import { suggestSmartExerciseSwap, type AiSwapSuggestion } from '@/services/aiFeatures';
 import { useAppStore } from '@/stores/appStore';
@@ -404,6 +407,8 @@ export function ActiveExerciseCard({
 
   const [showInfo, setShowInfo] = React.useState(false);
   const [showReplaceModal, setShowReplaceModal] = React.useState(false);
+  const [showCustomReplaceModal, setShowCustomReplaceModal] = React.useState(false);
+  const [customReplaceInitialName, setCustomReplaceInitialName] = React.useState('');
   const [showLegPressSettings, setShowLegPressSettings] = React.useState(false);
   const [showNotesEditor, setShowNotesEditor] = React.useState(false);
   const [replaceSearch, setReplaceSearch] = React.useState('');
@@ -457,16 +462,14 @@ export function ActiveExerciseCard({
         )
       : null;
 
-  const altIds = new Set(libraryExercise?.alternativeExerciseIds ?? []);
-  const filteredAlternatives = allExercises
-    .filter((e) => !e.archived && e.id !== exerciseSnapshot.exerciseId)
-    .filter((e) => e.name.toLowerCase().includes(replaceSearch.trim().toLowerCase()))
-    .toSorted((a, b) => {
-      const aAlt = altIds.has(a.id) ? 0 : 1;
-      const bAlt = altIds.has(b.id) ? 0 : 1;
-      if (aAlt !== bAlt) return aAlt - bAlt;
-      return a.name.localeCompare(b.name, 'ru');
-    });
+  const altIds = React.useMemo(
+    () => new Set(libraryExercise?.alternativeExerciseIds ?? []),
+    [libraryExercise]
+  );
+  const replaceExcludeIds = React.useMemo(
+    () => new Set([exerciseSnapshot.exerciseId]),
+    [exerciseSnapshot.exerciseId]
+  );
 
   return (
     <Card className={exerciseSnapshot.skipped ? 'opacity-65' : ''}>
@@ -787,16 +790,13 @@ export function ActiveExerciseCard({
               <label className="mb-1 block text-xs text-[var(--text-secondary)]">
                 Отдых (сек)
               </label>
-              <Input
-                type="text"
-                inputMode="numeric"
-                value={String(exerciseSnapshot.restSeconds)}
-                onChange={(e) => {
-                  const val = parseLocalizedNumber(e.target.value);
-                  if (val !== null && val >= 15 && val <= 600) {
-                    onUpdateRestSeconds(Math.round(val));
-                  }
-                }}
+              <NumericInput
+                min={15}
+                max={600}
+                integer
+                fallbackValue={90}
+                value={exerciseSnapshot.restSeconds}
+                onCommit={(val) => onUpdateRestSeconds(val)}
               />
             </div>
           </div>
@@ -981,42 +981,35 @@ export function ActiveExerciseCard({
             </div>
           )}
 
-          <search>
-            <Input
-              type="search"
-              placeholder="Поиск упражнения..."
-              value={replaceSearch}
-              onChange={(e) => setReplaceSearch(e.target.value)}
-            />
-          </search>
-          <div className="max-h-80 space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y">
-            {filteredAlternatives.map((cand) => {
-              const isAlt = altIds.has(cand.id);
-              return (
-                <button
-                  key={cand.id}
-                  type="button"
-                  onClick={() => {
-                    onReplaceExercise(cand);
-                    setShowReplaceModal(false);
-                  }}
-                  className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-left hover:border-[var(--accent)] cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                      {cand.name}
-                    </p>
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      {EQUIPMENT_LABELS[cand.equipment]}
-                    </p>
-                  </div>
-                  {isAlt && <Badge variant="accent">Альтернатива</Badge>}
-                </button>
-              );
-            })}
-          </div>
+          <ExercisePickerContent
+            exercises={allExercises}
+            search={replaceSearch}
+            onSearchChange={setReplaceSearch}
+            prioritizeIds={altIds}
+            excludeIds={replaceExcludeIds}
+            onSelect={(cand) => {
+              onReplaceExercise(cand);
+              setShowReplaceModal(false);
+            }}
+            onRequestCreateCustom={(suggested) => {
+              setCustomReplaceInitialName(suggested);
+              setShowReplaceModal(false);
+              setShowCustomReplaceModal(true);
+            }}
+          />
         </div>
       </ModalDialog>
+
+      <ExerciseFormModal
+        open={showCustomReplaceModal}
+        onClose={() => setShowCustomReplaceModal(false)}
+        editingExercise={null}
+        initialName={customReplaceInitialName}
+        onSaved={(savedExercise) => {
+          onReplaceExercise(savedExercise);
+          setShowCustomReplaceModal(false);
+        }}
+      />
     </Card>
   );
 }

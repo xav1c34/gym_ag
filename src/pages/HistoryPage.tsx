@@ -30,6 +30,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input, Select, Textarea } from '@/components/ui/Input';
+import { NumericInput } from '@/components/ui/NumericInput';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { db } from '@/db/database';
 import {
@@ -552,18 +553,17 @@ export function HistoryPage() {
                 <label className="mb-1 block text-xs text-[var(--text-secondary)]">
                   Длительность (мин)
                 </label>
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  value={String(Math.round(editingSession.durationSeconds / 60))}
-                  onChange={(e) => {
-                    const m = parseLocalizedNumber(e.target.value);
-                    if (m !== null && m >= 1) {
-                      setEditingSession({
-                        ...editingSession,
-                        durationSeconds: Math.round(m * 60)
-                      });
-                    }
+                <NumericInput
+                  min={1}
+                  max={600}
+                  integer
+                  fallbackValue={60}
+                  value={Math.round(editingSession.durationSeconds / 60)}
+                  onCommit={(m) => {
+                    setEditingSession({
+                      ...editingSession,
+                      durationSeconds: Math.round(m * 60)
+                    });
                   }}
                 />
               </div>
@@ -616,38 +616,35 @@ export function HistoryPage() {
                     <span className="col-span-5 truncate font-medium">
                       {snap?.exerciseName ?? 'Упр.'} #{s.setNumber}
                     </span>
-                    <Input
+                    <NumericInput
                       className="col-span-3 text-center"
-                      type="text"
-                      inputMode="decimal"
+                      min={0}
+                      max={2000}
+                      fallbackValue={s.weight}
                       aria-label="Вес"
-                      value={String(s.weight)}
-                      onChange={(e) => {
-                        const val = parseLocalizedNumber(e.target.value);
-                        if (val !== null && val >= 0) {
-                          setEditingSets((prev) =>
-                            prev.map((item) =>
-                              item.id === s.id ? { ...item, weight: val } : item
-                            )
-                          );
-                        }
+                      value={s.weight}
+                      onCommit={(val) => {
+                        setEditingSets((prev) =>
+                          prev.map((item) =>
+                            item.id === s.id ? { ...item, weight: val } : item
+                          )
+                        );
                       }}
                     />
-                    <Input
+                    <NumericInput
                       className="col-span-2 text-center"
-                      type="text"
-                      inputMode="numeric"
+                      min={0}
+                      max={1000}
+                      integer
+                      fallbackValue={s.reps}
                       aria-label="Повторения"
-                      value={String(s.reps)}
-                      onChange={(e) => {
-                        const val = parseLocalizedNumber(e.target.value);
-                        if (val !== null && val >= 0) {
-                          setEditingSets((prev) =>
-                            prev.map((item) =>
-                              item.id === s.id ? { ...item, reps: Math.round(val) } : item
-                            )
-                          );
-                        }
+                      value={s.reps}
+                      onCommit={(val) => {
+                        setEditingSets((prev) =>
+                          prev.map((item) =>
+                            item.id === s.id ? { ...item, reps: val } : item
+                          )
+                        );
                       }}
                     />
                     <Select

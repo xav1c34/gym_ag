@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { ModalDialog } from '@/components/ui/ModalDialog';
+import { NumericInput } from '@/components/ui/NumericInput';
 import { EQUIPMENT_LABELS, MUSCLE_LABELS, WEEKDAY_SHORT_LABELS } from '@/data/labels';
 import { createId, db, requestPersistentStorage } from '@/db/database';
 import {
@@ -455,25 +456,23 @@ export function SettingsPage() {
                   <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
                     {EQUIPMENT_LABELS[eq]}
                   </label>
-                  <Input
-                    type="text"
-                    inputMode="decimal"
-                    value={String(settings.defaultWeightIncrements[eq] ?? 2.5)}
-                    onChange={async (e) => {
-                      const val = parseLocalizedNumber(e.target.value);
-                      if (val !== null && val >= 0.25 && val <= 50) {
-                        setSettings(
-                          await updateSettings(
-                            {
-                              defaultWeightIncrements: {
-                                ...settings.defaultWeightIncrements,
-                                [eq]: val
-                              }
-                            },
-                            db
-                          )
-                        );
-                      }
+                  <NumericInput
+                    value={settings.defaultWeightIncrements[eq] ?? 2.5}
+                    min={0.25}
+                    max={50}
+                    fallbackValue={2.5}
+                    onCommit={async (val) => {
+                      setSettings(
+                        await updateSettings(
+                          {
+                            defaultWeightIncrements: {
+                              ...settings.defaultWeightIncrements,
+                              [eq]: val
+                            }
+                          },
+                          db
+                        )
+                      );
                     }}
                   />
                 </div>

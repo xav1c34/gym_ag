@@ -29,6 +29,11 @@ export function ModalDialog({
   className
 }: ModalDialogProps) {
   const dialogRef = React.useRef<HTMLDialogElement>(null);
+  const openRef = React.useRef(open);
+  openRef.current = open;
+  const ignoreNextCloseRef = React.useRef(false);
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
   const titleId = React.useId();
   const descId = React.useId();
 
@@ -36,9 +41,11 @@ export function ModalDialog({
     const el = dialogRef.current;
     if (!el) return;
     if (open && !el.open) {
+      ignoreNextCloseRef.current = false;
       el.showModal();
       el.scrollTop = 0;
     } else if (!open && el.open) {
+      ignoreNextCloseRef.current = true;
       el.close();
     }
   }, [open]);
@@ -49,7 +56,13 @@ export function ModalDialog({
 
     const handleClose = () => {
       el.returnValue = '';
-      onClose();
+      if (el.open || ignoreNextCloseRef.current) {
+        ignoreNextCloseRef.current = false;
+        return;
+      }
+      if (openRef.current) {
+        onCloseRef.current();
+      }
     };
 
     const handleCancel = (e: Event) => {
@@ -185,7 +198,7 @@ export function ModalDialog({
       el.removeEventListener('touchmove', onTouchMove);
       cleanupPointer?.();
     };
-  }, [allowLightDismiss, onClose]);
+  }, [allowLightDismiss]);
 
   return (
     <dialog
@@ -218,7 +231,7 @@ export function ModalDialog({
           <X className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
-      <div className="px-4 py-4">{children}</div>
+      <div className="px-4 py-4">{open ? children : null}</div>
     </dialog>
   );
 }

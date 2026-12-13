@@ -1,11 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CheckCircle2, Dumbbell, Plus, Search, Trash2 } from 'lucide-react';
+import { CheckCircle2, Dumbbell, Plus, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Input';
 import { ModalDialog } from '@/components/ui/ModalDialog';
-import { EQUIPMENT_LABELS } from '@/data/labels';
+import { ExercisePickerContent } from '@/components/ExercisePickerContent';
+import { ExerciseFormModal } from '@/features/program/ExerciseFormModal';
 import { db } from '@/db/database';
 import {
   addExerciseToActiveSession,
@@ -44,6 +44,8 @@ export function WorkoutPage() {
   const [showCancelConfirm, setShowCancelConfirm] = React.useState(false);
   const [showAddExerciseModal, setShowAddExerciseModal] = React.useState(false);
   const [addExerciseSearch, setAddExerciseSearch] = React.useState('');
+  const [showCustomExerciseForm, setShowCustomExerciseForm] = React.useState(false);
+  const [customExerciseInitialName, setCustomExerciseInitialName] = React.useState('');
 
   const exercises = useLiveQuery(() => db.exercises.toArray(), [], []);
   const allCompletedSessions = useLiveQuery(
@@ -451,55 +453,36 @@ export function WorkoutPage() {
         title="Добавить упражнение"
         description="Выберите упражнение из базы, чтобы добавить его в текущую тренировку."
       >
-        <div className="space-y-3">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              placeholder="Поиск упражнения..."
-              value={addExerciseSearch}
-              onChange={(e) => setAddExerciseSearch(e.target.value)}
-              className="pl-9"
-            />
-          </div>
-          <div className="max-h-80 space-y-1.5 overflow-y-auto overscroll-contain touch-pan-y">
-            {exercises
-              .filter((e) => {
-                if (e.archived) return false;
-                const q = addExerciseSearch.trim().toLowerCase();
-                if (!q) return true;
-                return (
-                  e.name.toLowerCase().includes(q) ||
-                  EQUIPMENT_LABELS[e.equipment].toLowerCase().includes(q)
-                );
-              })
-              .toSorted((a, b) => a.name.localeCompare(b.name, 'ru'))
-              .map((ex) => (
-                <button
-                  key={ex.id}
-                  type="button"
-                  onClick={async () => {
-                    await addExerciseToActiveSession(activeSession.id, ex, db);
-                    await refreshSettingsAndActive();
-                    setShowAddExerciseModal(false);
-                    pushToast({ title: `Добавлено: ${ex.name}`, tone: 'success' });
-                  }}
-                  className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-left hover:border-[var(--accent)] cursor-pointer"
-                >
-                  <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                    {ex.name}
-                  </span>
-                  <span className="shrink-0 text-xs text-[var(--text-secondary)]">
-                    {EQUIPMENT_LABELS[ex.equipment]}
-                  </span>
-                </button>
-              ))}
-          </div>
-        </div>
+        <ExercisePickerContent
+          exercises={exercises}
+          search={addExerciseSearch}
+          onSearchChange={setAddExerciseSearch}
+          onSelect={async (ex) => {
+            await addExerciseToActiveSession(activeSession.id, ex, db);
+            await refreshSettingsAndActive();
+            setShowAddExerciseModal(false);
+            pushToast({ title: `Добавлено: ${ex.name}`, tone: 'success' });
+          }}
+          onRequestCreateCustom={(suggested) => {
+            setCustomExerciseInitialName(suggested);
+            setShowAddExerciseModal(false);
+            setShowCustomExerciseForm(true);
+          }}
+        />
       </ModalDialog>
+
+      <ExerciseFormModal
+        open={showCustomExerciseForm}
+        onClose={() => setShowCustomExerciseForm(false)}
+        editingExercise={null}
+        initialName={customExerciseInitialName}
+        onSaved={async (savedExercise) => {
+          await addExerciseToActiveSession(activeSession.id, savedExercise, db);
+          await refreshSettingsAndActive();
+          setShowCustomExerciseForm(false);
+          pushToast({ title: `Добавлено: ${savedExercise.name}`, tone: 'success' });
+        }}
+      />
 
       <ModalDialog
         open={showCancelConfirm}

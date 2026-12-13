@@ -45,7 +45,9 @@ test.describe('GymTrack PWA End-to-End', () => {
 
     await expect(page.getByRole('heading', { name: 'Редактор: День 1 — Верх' })).toBeVisible();
     await page.getByRole('button', { name: 'Добавить' }).click();
-    await page.getByPlaceholder('Поиск...').fill('Наклонный жим в Смите');
+    await page
+      .getByRole('searchbox', { name: 'Поиск упражнения по названию, синониму или мышце' })
+      .fill('Наклонный жим в Смите');
     await page.getByRole('button', { name: /^Наклонный жим в Смите, 30°/ }).click();
     await page.getByRole('button', { name: 'Сохранить' }).click();
 
@@ -57,8 +59,10 @@ test.describe('GymTrack PWA End-to-End', () => {
 
     await expect(page.getByRole('heading', { name: 'Редактор: День 2 — Низ' })).toBeVisible();
     await page.getByRole('button', { name: 'Добавить' }).click();
-    await page.getByPlaceholder('Поиск...').fill('Жим ногами');
-    await page.getByRole('button', { name: /^Жим ногами\s+Жим ногами$/ }).click();
+    await page
+      .getByRole('searchbox', { name: 'Поиск упражнения по названию, синониму или мышце' })
+      .fill('Жим ногами');
+    await page.getByRole('button', { name: /^Жим ногами\s+Квадрицепс/ }).first().click();
     await page.getByRole('button', { name: 'Сохранить' }).click();
 
     // Start Day 1 from Home
@@ -140,8 +144,10 @@ test.describe('GymTrack PWA End-to-End', () => {
 
     await page.getByRole('button', { name: 'Добавить упражнение' }).click();
     await expect(page.getByRole('heading', { name: 'Добавить упражнение' })).toBeVisible();
-    await page.getByPlaceholder('Поиск упражнения...').fill('Жим ногами');
-    await page.getByRole('button', { name: /^Жим ногами\s+Жим ногами$/ }).click();
+    await page
+      .getByRole('searchbox', { name: 'Поиск упражнения по названию, синониму или мышце' })
+      .fill('Жим ногами');
+    await page.getByRole('button', { name: /^Жим ногами\s+Квадрицепс/ }).first().click();
 
     const legPressWeightInput = page.getByRole('textbox', {
       name: 'Вес (кг), подход 1, Жим ногами'
@@ -283,7 +289,9 @@ test.describe('GymTrack PWA End-to-End', () => {
     ];
     for (const name of exercisesToAdd) {
       await page.getByRole('button', { name: 'Добавить' }).click();
-      await page.getByPlaceholder('Поиск...').fill(name);
+      await page
+        .getByRole('searchbox', { name: 'Поиск упражнения по названию, синониму или мышце' })
+        .fill(name);
       await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
     }
 
@@ -492,5 +500,90 @@ test.describe('GymTrack PWA End-to-End', () => {
     await expect(page.getByRole('heading', { name: 'ИИ-разбор объёма и плато' })).toHaveCount(0);
     await page.getByRole('link', { name: 'Программа' }).click();
     await expect(page.getByRole('button', { name: 'ИИ-подбор' })).toHaveCount(0);
+  });
+
+  test('supports synonym picker filters, editable template NumericInputs, and custom exercise creation with aliases', async ({
+    page
+  }) => {
+    await page.goto('/program');
+
+    await page.getByRole('button', { name: 'Новый день' }).first().click();
+    await page.getByPlaceholder('Напр. День 1').fill('Тест редактора');
+    await page.getByRole('button', { name: 'Создать', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Редактор: Тест редактора' })).toBeVisible();
+
+    // 1. Picker muscle chip + synonym search ("пек дек")
+    await page.getByRole('button', { name: 'Добавить' }).click();
+    const pickerSearch = page.getByRole('searchbox', {
+      name: 'Поиск упражнения по названию, синониму или мышце'
+    });
+    await page.getByRole('button', { name: 'Грудь', exact: true }).click();
+    await pickerSearch.fill('пек дек');
+    await expect(page.getByText('тег: «пек дек»')).toBeVisible();
+    await page.getByRole('button', { name: /Сведение рук в тренажёре «Бабочка»/ }).click();
+
+    // 2. NumericInput bug fix: user can clear fields completely and type new values cleanly
+    const setsInput = page.getByRole('textbox', {
+      name: 'Подходы, Сведение рук в тренажёре «Бабочка»'
+    });
+    await setsInput.fill('');
+    await expect(setsInput).toHaveValue('');
+    await setsInput.type('4');
+    await setsInput.blur();
+    await expect(setsInput).toHaveValue('4');
+
+    const minInput = page.getByRole('textbox', {
+      name: 'Минимум повторений, Сведение рук в тренажёре «Бабочка»'
+    });
+    await minInput.fill('');
+    await expect(minInput).toHaveValue('');
+    await minInput.type('10');
+    await minInput.blur();
+
+    const maxInput = page.getByRole('textbox', {
+      name: 'Максимум повторений, Сведение рук в тренажёре «Бабочка»'
+    });
+    await maxInput.fill('');
+    await expect(maxInput).toHaveValue('');
+    await maxInput.type('15');
+    await maxInput.blur();
+
+    const restInput = page.getByRole('textbox', {
+      name: 'Отдых в секундах, Сведение рук в тренажёре «Бабочка»'
+    });
+    await restInput.fill('');
+    await expect(restInput).toHaveValue('');
+    await restInput.type('75');
+    await restInput.blur();
+
+    // 3. Create custom exercise directly from picker with pre-filled search & aliases
+    await page.getByRole('button', { name: 'Добавить' }).click();
+    await pickerSearch.fill('Рычажный жим сидя свой');
+    await page.getByRole('button', { name: 'Создать «Рычажный жим сидя свой»' }).click();
+    await expect(page.getByRole('heading', { name: 'Новое упражнение' })).toBeVisible();
+    await expect(page.getByLabel(/Название/)).toHaveValue('Рычажный жим сидя свой');
+
+    await page.getByRole('button', { name: 'Трицепс', exact: true }).click();
+    await page.getByText('Дополнительно: синонимы для поиска, техника и ошибки').click();
+    await page
+      .getByLabel('Альтернативные названия / теги (через запятую)')
+      .fill('мой жим грудь, пантэра');
+    await page.getByRole('button', { name: 'Создать упражнение' }).click();
+
+    // Custom exercise auto-inserted into open template editor without wiping earlier unsaved NumericInput edits
+    await expect(
+      page.getByRole('dialog').getByText('2. Рычажный жим сидя свой')
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+
+    await expect(page.getByText('4×10–15 · 75с')).toBeVisible();
+
+    // Re-open editor picker and verify custom filter ("Мои") + alias matching ("пантэра")
+    await page.getByRole('button', { name: 'Редактировать Тест редактора' }).click();
+    await page.getByRole('button', { name: 'Добавить' }).click();
+    await page.getByRole('button', { name: 'Мои', exact: true }).click();
+    await pickerSearch.fill('пантэра');
+    await expect(page.getByText('тег: «пантэра»')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Рычажный жим сидя свой/ })).toBeVisible();
   });
 });
