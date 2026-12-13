@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { SEED_EXERCISES } from '@/data/exercises';
 import { GymTrackDatabase } from '@/db/database';
 import {
   addExerciseToActiveSession,
@@ -31,7 +32,7 @@ afterEach(async () => {
 });
 
 describe('IndexedDB seeding, custom cycle, free workout, and backup lifecycle', () => {
-  it('seeds 110 exercises, zero templates, and neutral settings without duplicates', async () => {
+  it('seeds all 157 exercises, zero templates, and neutral settings without duplicates', async () => {
     const testDb = createTestDb('seed');
     await ensureDatabaseSeeded(testDb);
     await ensureDatabaseSeeded(testDb);
@@ -40,7 +41,8 @@ describe('IndexedDB seeding, custom cycle, free workout, and backup lifecycle', 
     const tplCount = await testDb.workoutTemplates.count();
     const settings = await testDb.settings.get('app-settings');
 
-    expect(exCount).toBe(110);
+    expect(exCount).toBe(SEED_EXERCISES.length);
+    expect(exCount).toBe(157);
     expect(tplCount).toBe(0);
     expect(settings?.legPressBaseWeight).toBe(0);
     expect(settings?.workoutSchedule).toEqual([]);
@@ -227,12 +229,25 @@ describe('IndexedDB seeding, custom cycle, free workout, and backup lifecycle', 
     await fullResetDatabase(testDb);
     expect(await testDb.workoutSessions.count()).toBe(0);
     expect(await testDb.workoutTemplates.count()).toBe(0);
-    expect(await testDb.exercises.count()).toBe(110);
+    expect(await testDb.exercises.count()).toBe(SEED_EXERCISES.length);
 
     await importBackupPayload(validation.payload!, 'replace', testDb);
     expect(await testDb.workoutSessions.count()).toBe(1);
     expect(await testDb.workoutTemplates.count()).toBe(1);
-    expect(await testDb.exercises.count()).toBe(110);
+    expect(await testDb.exercises.count()).toBe(SEED_EXERCISES.length);
+  });
+
+  it('adds newly introduced seed exercises cleanly to an existing database without touching existing entries', async () => {
+    const testDb = createTestDb('incremental-seed');
+    await ensureDatabaseSeeded(testDb);
+
+    const newMachineEx = await testDb.exercises.where('seedKey').equals('pendlay-row').first();
+    expect(newMachineEx).toBeDefined();
+    await testDb.exercises.delete(newMachineEx!.id);
+    expect(await testDb.exercises.count()).toBe(SEED_EXERCISES.length - 1);
+
+    await ensureDatabaseSeeded(testDb);
+    expect(await testDb.exercises.count()).toBe(SEED_EXERCISES.length);
   });
 
   it('applies Full Body A/B/C and other program presets in replace and append modes', async () => {

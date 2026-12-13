@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SEED_EXERCISES } from '@/data/exercises';
 import type { Exercise } from '@/types';
 import {
+  SEED_EXERCISE_SYNONYMS,
   filterAndRankExercises,
   matchesMuscleFilter,
   normalizeSearchText
@@ -43,6 +44,28 @@ describe('Exercise smart search & filters', () => {
 
     const pulldown = filterAndRankExercises(catalog, { query: 'верхний блок' });
     expect(pulldown.some((m) => m.exercise.seedKey === 'lat-pulldown')).toBe(true);
+
+    const gravitron = filterAndRankExercises(catalog, { query: 'гравитрон' });
+    expect(gravitron.some((m) => m.exercise.seedKey === 'assisted-pull-ups-machine')).toBe(true);
+    expect(gravitron.some((m) => m.exercise.seedKey === 'assisted-dips-machine')).toBe(true);
+
+    const adductor = filterAndRankExercises(catalog, { query: 'аддуктор' });
+    expect(adductor.some((m) => m.exercise.seedKey === 'hip-adduction-machine')).toBe(true);
+
+    const trapBar = filterAndRankExercises(catalog, { query: 'трэп гриф' });
+    expect(trapBar.some((m) => m.exercise.seedKey === 'trap-bar-deadlift')).toBe(true);
+
+    const kickback = filterAndRankExercises(catalog, { query: 'кикбэк' });
+    expect(kickback.some((m) => m.exercise.seedKey === 'dumbbell-triceps-kickback')).toBe(true);
+  });
+
+  it('provides synonyms for every built-in seed exercise', () => {
+    for (const ex of SEED_EXERCISES) {
+      expect(
+        SEED_EXERCISE_SYNONYMS[ex.seedKey]?.length ?? 0,
+        `Missing synonyms for ${ex.seedKey}`
+      ).toBeGreaterThan(0);
+    }
   });
 
   it('matches multi-word queries regardless of word order', () => {

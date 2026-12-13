@@ -447,12 +447,18 @@ describe('Personal records isolation across machine variants', () => {
   });
 });
 
-describe('Program presets and 110-exercise library integrity', () => {
-  it('resolves all preset exercise keys and matches Full Body A/B/C weekly volume', () => {
+describe('Program presets and 157-exercise library integrity', () => {
+  it('resolves all preset exercise keys, valid alternative links, and matches Full Body A/B/C weekly volume', () => {
     const keys = new Set(SEED_EXERCISES.map((e) => e.seedKey));
-    expect(SEED_EXERCISES).toHaveLength(110);
-    expect(keys.size).toBe(110);
+    expect(SEED_EXERCISES).toHaveLength(157);
+    expect(keys.size).toBe(157);
     expect(PROGRAM_PRESETS.length).toBeGreaterThanOrEqual(6);
+
+    for (const ex of SEED_EXERCISES) {
+      for (const altKey of ex.alternativeSeedKeys) {
+        expect(keys.has(altKey), `Unknown alternativeSeedKey ${altKey} on ${ex.seedKey}`).toBe(true);
+      }
+    }
 
     for (const preset of PROGRAM_PRESETS) {
       for (const day of preset.days) {

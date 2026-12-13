@@ -258,8 +258,8 @@ test.describe('GymTrack PWA End-to-End', () => {
 
   test('filters expanded exercise library by muscle and equipment cleanly', async ({ page }) => {
     await page.goto('/program');
-    await page.getByRole('button', { name: 'Упражнения (110)' }).click();
-    await expect(page.getByText('Найдено: 110')).toBeVisible();
+    await page.getByRole('button', { name: 'Упражнения (157)' }).click();
+    await expect(page.getByText('Найдено: 157')).toBeVisible();
 
     await page.getByLabel('Фильтр по мышечной группе').selectOption('back');
     await page.getByLabel('Фильтр по оборудованию').selectOption('machine');
