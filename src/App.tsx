@@ -6,13 +6,16 @@ import { ToastRegion } from '@/components/ui/ToastRegion';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { HomePage } from '@/pages/HomePage';
 import { ProgramPage } from '@/pages/ProgramPage';
-import { SettingsPage } from '@/pages/SettingsPage';
 import { WorkoutPage } from '@/pages/WorkoutPage';
 
+import { applyThemePreference, useAppStore } from '@/stores/appStore';
+
+const SettingsPage = React.lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
 const ProgressPage = React.lazy(() =>
   import('@/pages/ProgressPage').then((m) => ({ default: m.ProgressPage }))
 );
-import { applyThemePreference, useAppStore } from '@/stores/appStore';
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -127,7 +130,11 @@ export function App() {
           </React.Suspense>
         )}
         {route === '/history' && <HistoryPage />}
-        {route === '/settings' && <SettingsPage />}
+        {route === '/settings' && (
+          <React.Suspense fallback={<p className="py-12 text-center text-xs">Загрузка настроек...</p>}>
+            <SettingsPage />
+          </React.Suspense>
+        )}
         {route === '/workout' && <WorkoutPage />}
       </AppShell>
     </AppErrorBoundary>

@@ -28,11 +28,11 @@ export function RestTimerBar({
 }: RestTimerBarProps) {
   if (!timer) {
     return (
-      <div className="rounded-[18px] border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="pt-1">
+        <div className="flex items-center justify-between gap-1">
           <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
             <Timer className="h-4 w-4 text-[var(--accent-text)]" aria-hidden="true" />
-            <span>Таймер отдыха</span>
+            <span className="max-[420px]:sr-only">Таймер отдыха</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {[90, 120, 180].map((sec) => (
@@ -41,7 +41,7 @@ export function RestTimerBar({
                 variant="secondary"
                 size="sm"
                 onClick={() => onManualStart(sec)}
-                className="tabular-nums"
+                className="px-2 tabular-nums"
               >
                 {formatDurationCompact(sec)}
               </Button>
@@ -51,7 +51,7 @@ export function RestTimerBar({
                 variant="secondary"
                 size="sm"
                 onClick={() => onManualStart(defaultRestSeconds)}
-                className="tabular-nums"
+                className="px-2 tabular-nums"
               >
                 {formatDurationCompact(defaultRestSeconds)}
               </Button>
@@ -70,19 +70,19 @@ export function RestTimerBar({
   return (
     <section
       aria-label="Таймер отдыха"
-      className={`rounded-[18px] border p-3.5 shadow-lg ${
+      className={`rounded-xl border px-1.5 py-1 ${
         isFinished
           ? 'border-[var(--accent)] bg-[var(--accent-muted)]'
           : 'border-[var(--border-subtle)] bg-[var(--bg-card)]'
       }`}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-1">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium text-[var(--text-secondary)]">
-            {isFinished ? 'Отдых завершён' : isPaused ? 'На паузе' : 'Отдых'} · {timer.exerciseName}
+          <p className="truncate text-nowrap text-xs font-medium text-[var(--text-secondary)]">
+            {isFinished ? 'Готово' : isPaused ? 'На паузе' : 'Отдых'}<span className="max-[400px]:hidden"> · {timer.exerciseName}</span>
           </p>
           <p
-            className={`mt-0.5 text-3xl font-bold tracking-tight tabular-nums ${
+            className={`text-xl font-bold tracking-tight tabular-nums ${
               isFinished ? 'text-[var(--accent-text)]' : 'text-[var(--text-primary)]'
             }`}
             aria-live="off"
@@ -97,7 +97,7 @@ export function RestTimerBar({
             size="sm"
             onClick={() => onAddSeconds(15)}
             aria-label="Добавить 15 секунд"
-            className="px-2.5 tabular-nums"
+            className="gap-0.5 px-1 tabular-nums"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             15с
@@ -107,7 +107,7 @@ export function RestTimerBar({
             size="sm"
             onClick={() => onAddSeconds(30)}
             aria-label="Добавить 30 секунд"
-            className="px-2.5 tabular-nums"
+            className="gap-0.5 px-1 tabular-nums"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             30с
@@ -135,7 +135,7 @@ export function RestTimerBar({
         </div>
       </div>
 
-      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-secondary)]">
+      <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-secondary)]">
         <div
           className="h-full rounded-full bg-[var(--accent)]"
           style={{ width: `${progressPct}%` }}

@@ -1,3 +1,5 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { getSessionSets } from '@/db/repositories';
 import { AlertTriangle, CheckCircle2, Trophy } from 'lucide-react';
 import * as React from 'react';
 import { Badge } from '@/components/ui/Badge';
@@ -43,6 +45,27 @@ export function WorkoutSummaryModal({
   const [notes, setNotes] = React.useState(session.notes ?? '');
   const [saving, setSaving] = React.useState(false);
 
+  // Find previous analogous session (same templateId or matching name)
+  const previousAnalog = React.useMemo(() => !open ? undefined : allCompletedSessions
+    .filter(
+      (s) =>
+        s.status === 'completed' &&
+        s.id !== session.id &&
+        ((session.templateId && s.templateId === session.templateId) ||
+          s.templateSnapshot.name === session.templateSnapshot.name)
+    )
+    .toSorted((a, b) => (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt))[0],
+    [open, allCompletedSessions, session.id, session.templateId, session.templateSnapshot.name]
+  );
+
+  // A previous workout may contain exercises absent from today's plan.
+  const previousId = previousAnalog?.id;
+  const previousSets = useLiveQuery(
+    () => open && previousId ? getSessionSets(previousId) : undefined,
+    [open, previousId]
+  );
+  if (!open) return null;
+
   const completedWorkingSets = sessionSets.filter(
     (s) => s.completed && s.setType === 'working'
   );
@@ -57,19 +80,8 @@ export function WorkoutSummaryModal({
     userBodyWeightKg
   );
 
-  // Find previous analogous session (same templateId or matching name)
-  const previousAnalog = allCompletedSessions
-    .filter(
-      (s) =>
-        s.status === 'completed' &&
-        s.id !== session.id &&
-        ((session.templateId && s.templateId === session.templateId) ||
-          s.templateSnapshot.name === session.templateSnapshot.name)
-    )
-    .toSorted((a, b) => (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt))[0];
-
-  const prevAnalogMetrics = previousAnalog
-    ? computeSessionSummaryMetrics(previousAnalog, allCompletedSets, userBodyWeightKg)
+  const prevAnalogMetrics = previousAnalog && previousSets
+    ? computeSessionSummaryMetrics(previousAnalog, previousSets, userBodyWeightKg)
     : null;
 
   const previewSession: WorkoutSession = {

@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CheckCircle2, Dumbbell, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Dumbbell, ListOrdered, Plus, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -12,12 +12,14 @@ import {
   addSetToSessionExercise,
   cancelWorkoutSession,
   completeWorkoutSession,
+  getSessionSets,
   removeSetById,
   replaceExerciseInSession,
   updateExerciseSet,
   updateSessionLegPressOrVariantSetup,
   updateSessionSnapshotExercises
 } from '@/db/repositories';
+import { ExerciseOrderMenu } from '@/features/workout/ExerciseOrderMenu';
 import { RestTimerBar } from '@/features/timer/RestTimerBar';
 import { ActiveExerciseCard } from '@/features/workout/ActiveExerciseCard';
 import { WorkoutSummaryModal } from '@/features/workout/WorkoutSummaryModal';
@@ -40,6 +42,7 @@ export function WorkoutPage() {
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [nowMs, setNowMs] = React.useState(() => Date.now());
+  const [showOrder, setShowOrder] = React.useState(false);
   const [showSummary, setShowSummary] = React.useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = React.useState(false);
   const [showAddExerciseModal, setShowAddExerciseModal] = React.useState(false);
@@ -53,20 +56,49 @@ export function WorkoutPage() {
     [],
     []
   );
-  const allSets = useLiveQuery(() => db.exerciseSets.toArray(), [], []);
-
-  const sessionSets = React.useMemo(
-    () =>
-      activeSession
-        ? allSets.filter((s) => s.workoutSessionId === activeSession.id)
-        : [],
-    [allSets, activeSession]
+  const sessionId = activeSession?.id;
+  const sessionSets = useLiveQuery(
+    () => sessionId ? getSessionSets(sessionId) : [],
+    [sessionId],
+    []
   );
+  const snapshots = activeSession?.templateSnapshot.exercises;
+  const exerciseIds = React.useMemo(
+    () => [...new Set(snapshots?.map(s => s.exerciseId))],
+    [snapshots]
+  );
+  const completedHistoricalSets = useLiveQuery(async () => {
+    if (!exerciseIds.length || !allCompletedSessions.length) return [];
+    const completedIds = new Set(allCompletedSessions.map(s => s.id));
+    return db.exerciseSets.where('exerciseId').anyOf(exerciseIds)
+      .filter(s => completedIds.has(s.workoutSessionId)).toArray();
+  }, [exerciseIds, allCompletedSessions], []);
 
-  const completedHistoricalSets = React.useMemo(() => {
-    const completedIds = new Set(allCompletedSessions.map((s) => s.id));
-    return allSets.filter((s) => completedIds.has(s.workoutSessionId));
-  }, [allSets, allCompletedSessions]);
+  // Group once per history change, independently of the rest timer.
+  const historyByKey = React.useMemo(() => {
+    const grouped = new Map<string, Map<string, ExerciseSet[]>>();
+    for (const set of completedHistoricalSets) {
+      if (!set.completed || set.setType !== 'working') continue;
+      const key = buildComparabilityKey(set.exerciseId, set.equipmentVariantId, set.weightMode);
+      const bySession = grouped.get(key) ?? new Map<string, ExerciseSet[]>();
+      const sets = bySession.get(set.workoutSessionId) ?? [];
+      sets.push(set);
+      bySession.set(set.workoutSessionId, sets);
+      grouped.set(key, bySession);
+    }
+    const ordered = allCompletedSessions.toSorted((a, b) =>
+      (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt));
+    const history = new Map<string, ExerciseSet[][]>();
+    for (const [key, bySession] of grouped) {
+      const entries: ExerciseSet[][] = [];
+      for (const session of ordered) {
+        const sets = bySession.get(session.id);
+        if (sets) entries.push(sets.sort((a, b) => a.setNumber - b.setNumber));
+      }
+      history.set(key, entries);
+    }
+    return history;
+  }, [allCompletedSessions, completedHistoricalSets]);
 
   const recordsMap = React.useMemo(
     () => computePersonalRecords(allCompletedSessions, completedHistoricalSets, exercises),
@@ -79,7 +111,60 @@ export function WorkoutPage() {
     return () => window.clearInterval(id);
   }, [activeSession]);
 
+  const recommendations = React.useMemo(() => {
+    return new Map((snapshots ?? []).map(snap => {
+      const compKey = buildComparabilityKey(
+        snap.exerciseId,
+        snap.equipmentVariantId,
+        snap.weightMode
+      );
+
+      const historySessionsSets = historyByKey.get(compKey) ?? [];
+      const lastSessionSets = historySessionsSets[0] ?? [];
+      const olderSessionsSets = historySessionsSets.slice(1);
+
+      const progression = evaluateDoubleProgression({
+        targetRepRange: { min: snap.minReps, max: snap.maxReps },
+        weightIncrement: snap.weightIncrement || 2.5,
+        equipment: snap.equipment,
+        weightMode: snap.weightMode,
+        lastSessionWorkingSets: lastSessionSets,
+        previousComparableSessions: olderSessionsSets,
+        unilateral: snap.unilateral
+      });
+
+      const plateau = detectExercisePlateau({
+        exerciseId: snap.exerciseId,
+        equipmentVariantId: snap.equipmentVariantId,
+        weightMode: snap.weightMode,
+        sessions: allCompletedSessions,
+        sets: completedHistoricalSets
+      });
+      return [snap.id, { compKey, lastSessionSets, progression, plateau }] as const;
+    }));
+  }, [snapshots, historyByKey, allCompletedSessions, completedHistoricalSets]);
+
   const restTimer = useRestTimer(activeSession);
+
+  // Restore only an empty field's unintended scroll, never a keyboard resize or focus change.
+  React.useEffect(() => {
+    const preservePosition = (event: InputEvent) => {
+      const field = event.target;
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) ||
+          !field.closest('.workout-screen') || field.closest('dialog') ||
+          !event.inputType?.startsWith('delete')) return;
+      const top = window.scrollY;
+      const height = window.visualViewport?.height;
+      requestAnimationFrame(() => {
+        if (field === document.activeElement && !field.value &&
+            height === window.visualViewport?.height && Math.abs(window.scrollY - top) > 1) {
+          window.scrollTo({ top, behavior: 'instant' });
+        }
+      });
+    };
+    document.addEventListener('beforeinput', preservePosition);
+    return () => document.removeEventListener('beforeinput', preservePosition);
+  }, []);
 
   if (!activeSession) {
     return (
@@ -107,38 +192,6 @@ export function WorkoutPage() {
   );
   const progress = computeActiveSessionProgress(orderedExercises, sessionSets);
   const exerciseMap = new Map(exercises.map((e) => [e.id, e]));
-
-  const getComparableHistorySetsForExercise = (snap: SessionExerciseSnapshot): ExerciseSet[][] => {
-    const key = buildComparabilityKey(
-      snap.exerciseId,
-      snap.equipmentVariantId,
-      snap.weightMode
-    );
-    const orderedSessions = allCompletedSessions
-      .filter((s) => s.id !== activeSession.id)
-      .toSorted((a, b) => (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt));
-
-    const result: ExerciseSet[][] = [];
-    for (const s of orderedSessions) {
-      const match = completedHistoricalSets
-        .filter(
-          (setItem) =>
-            setItem.workoutSessionId === s.id &&
-            setItem.completed &&
-            setItem.setType === 'working' &&
-            buildComparabilityKey(
-              setItem.exerciseId,
-              setItem.equipmentVariantId,
-              setItem.weightMode
-            ) === key
-        )
-        .toSorted((a, b) => a.setNumber - b.setNumber);
-      if (match.length > 0) {
-        result.push(match);
-      }
-    }
-    return result;
-  };
 
   const handleToggleSetComplete = async (setItem: ExerciseSet, snap: SessionExerciseSnapshot) => {
     const nextCompleted = !setItem.completed;
@@ -169,15 +222,25 @@ export function WorkoutPage() {
     }
   };
 
-  const handleMoveExercise = async (index: number, direction: -1 | 1) => {
-    const targetIdx = index + direction;
-    if (targetIdx < 0 || targetIdx >= orderedExercises.length) return;
-    const copy = [...orderedExercises];
-    const [moved] = copy.splice(index, 1);
-    copy.splice(targetIdx, 0, moved!);
-    const reindexed = copy.map((ex, i) => ({ ...ex, order: i }));
-    await updateSessionSnapshotExercises(activeSession.id, reindexed, db);
-    await refreshSettingsAndActive();
+  const saveOrder = async (ids: string[]) => {
+    const updated = await db.transaction('rw', db.workoutSessions, async () => {
+      const session = await db.workoutSessions.get(activeSession.id);
+      if (!session || session.status !== 'active') throw new Error('Тренировка недоступна');
+      const snapshot = session.templateSnapshot;
+      const byId = new Map(snapshot.exercises.map(ex => [ex.id, ex]));
+      if (ids.length !== byId.size || new Set(ids).size !== ids.length) {
+        throw new Error('Список упражнений изменился');
+      }
+      const exercises = ids.map((id, order) => {
+        const exercise = byId.get(id);
+        if (!exercise) throw new Error('Упражнение не найдено');
+        return { ...exercise, order };
+      });
+      const templateSnapshot = { ...snapshot, exercises };
+      await db.workoutSessions.update(session.id, { templateSnapshot });
+      return { ...session, templateSnapshot };
+    });
+    setActiveSession(updated);
   };
 
   const handleUpdateSnapshotField = async (
@@ -212,16 +275,20 @@ export function WorkoutPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="workout-screen space-y-4">
       {/* Sticky session header */}
-      <header className="sticky top-0 z-20 -mx-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)]/95 px-3.5 pb-3 pt-2 backdrop-blur-md">
+      <header className="sticky top-0 z-30 -mx-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)]/95 px-3.5 pb-1 pt-[max(0.25rem,env(safe-area-inset-top,0px))] backdrop-blur-md">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold text-[var(--text-primary)]">
+          <Button size="icon" variant="secondary" aria-label="Порядок упражнений"
+            disabled={orderedExercises.length < 2} onClick={() => setShowOrder(true)}>
+            <ListOrdered className="size-5" aria-hidden="true" />
+          </Button>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-base font-bold text-[var(--text-primary)]">
               {activeSession.templateSnapshot.name}
             </h1>
-            <p className="text-xs text-[var(--text-secondary)] tabular-nums">
-              {formatDurationCompact(elapsedSeconds)} · Упр. {progress.completedExercises}/{progress.totalExercises} · Подх. {progress.completedWorkingSlots}/{progress.totalWorkingSlots}
+            <p className="whitespace-nowrap text-[11px] text-[var(--text-secondary)] tabular-nums">
+              {formatDurationCompact(elapsedSeconds)} · Подх. {progress.completedWorkingSlots}/{progress.totalWorkingSlots}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -236,16 +303,18 @@ export function WorkoutPage() {
             <Button
               variant="primary"
               size="sm"
+              aria-label="Завершить"
+              className="max-[400px]:px-0"
               onClick={() => setShowSummary(true)}
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              Завершить
+              <span className="max-[400px]:hidden">Завершить</span>
             </Button>
           </div>
         </div>
 
-        <div className="mt-2 flex items-center gap-2">
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--bg-secondary)]">
+        <div className="flex items-center gap-2">
+          <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--bg-secondary)]">
             <div
               className="h-full rounded-full bg-[var(--accent)]"
               style={{ width: `${progress.percentage}%` }}
@@ -255,59 +324,35 @@ export function WorkoutPage() {
             {progress.percentage}%
           </span>
         </div>
+        <RestTimerBar
+          timer={restTimer.timer}
+          remainingSeconds={restTimer.remainingSeconds}
+          isPaused={restTimer.isPaused}
+          isFinished={restTimer.isFinished}
+          onAddSeconds={(delta) => void restTimer.addSeconds(delta)}
+          onTogglePause={() => void restTimer.togglePause()}
+          onSkip={() => void restTimer.skipTimer()}
+          defaultRestSeconds={settings?.defaultRestTime ?? 120}
+          onManualStart={(sec) => {
+            const firstUnfinished = orderedExercises.find((e) => !e.skipped) ?? orderedExercises[0];
+            void restTimer.startTimer(
+              firstUnfinished?.id ?? 'manual',
+              firstUnfinished?.exerciseName ?? 'Отдых',
+              sec
+            );
+          }}
+        />
       </header>
 
-      {/* Persistent rest timer bar */}
-      <RestTimerBar
-        timer={restTimer.timer}
-        remainingSeconds={restTimer.remainingSeconds}
-        isPaused={restTimer.isPaused}
-        isFinished={restTimer.isFinished}
-        onAddSeconds={(delta) => void restTimer.addSeconds(delta)}
-        onTogglePause={() => void restTimer.togglePause()}
-        onSkip={() => void restTimer.skipTimer()}
-        defaultRestSeconds={settings?.defaultRestTime ?? 120}
-        onManualStart={(sec) => {
-          const firstUnfinished = orderedExercises.find((e) => !e.skipped) ?? orderedExercises[0];
-          void restTimer.startTimer(
-            firstUnfinished?.id ?? 'manual',
-            firstUnfinished?.exerciseName ?? 'Отдых',
-            sec
-          );
-        }}
-      />
+      {showOrder && (
+        <ExerciseOrderMenu exercises={orderedExercises} onSave={saveOrder} onClose={() => setShowOrder(false)} />
+      )}
 
       {/* Exercise cards */}
       <div className="space-y-3">
-        {orderedExercises.map((snap, idx) => {
+        {orderedExercises.map((snap) => {
           const exSets = sessionSets.filter((s) => s.sessionExerciseId === snap.id);
-          const historySessionsSets = getComparableHistorySetsForExercise(snap);
-          const lastSessionSets = historySessionsSets[0] ?? [];
-          const olderSessionsSets = historySessionsSets.slice(1);
-
-          const progression = evaluateDoubleProgression({
-            targetRepRange: { min: snap.minReps, max: snap.maxReps },
-            weightIncrement: snap.weightIncrement || 2.5,
-            equipment: snap.equipment,
-            weightMode: snap.weightMode,
-            lastSessionWorkingSets: lastSessionSets,
-            previousComparableSessions: olderSessionsSets,
-            unilateral: snap.unilateral
-          });
-
-          const plateau = detectExercisePlateau({
-            exerciseId: snap.exerciseId,
-            equipmentVariantId: snap.equipmentVariantId,
-            weightMode: snap.weightMode,
-            sessions: allCompletedSessions,
-            sets: completedHistoricalSets
-          });
-
-          const compKey = buildComparabilityKey(
-            snap.exerciseId,
-            snap.equipmentVariantId,
-            snap.weightMode
-          );
+          const { lastSessionSets, progression, plateau, compKey } = recommendations.get(snap.id)!;
 
           const matchingVariants = (settings?.equipmentVariants ?? []).filter(
             (v) => v.exerciseKey === 'leg-press' || snap.equipment === 'leg_press'
@@ -321,16 +366,14 @@ export function WorkoutPage() {
               allExercises={exercises}
               sets={exSets}
               previousSets={lastSessionSets}
-              completedSets={completedHistoricalSets}
+              loadCompletedSets={() => db.exerciseSets.where('workoutSessionId')
+                .anyOf(allCompletedSessions.map(s => s.id)).toArray()}
               activeExerciseIds={orderedExercises.map((e) => e.exerciseId)}
               anthropometryNotes={settings?.userProfile.anthropometryNotes}
               progression={progression}
               plateau={plateau}
               recordSummary={recordsMap.get(compKey)}
               equipmentVariants={matchingVariants}
-              canMoveUp={idx > 0}
-              canMoveDown={idx < orderedExercises.length - 1}
-              onMove={(dir) => void handleMoveExercise(idx, dir)}
               onToggleSkip={() =>
                 void handleUpdateSnapshotField(snap.id, (cur) => ({
                   ...cur,

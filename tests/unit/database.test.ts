@@ -8,6 +8,7 @@ import {
   createTemplate,
   exportBackupPayload,
   fullResetDatabase,
+  getLastComparableWorkingSets,
   importBackupPayload,
   startAdHocWorkoutSession,
   startWorkoutFromTemplate,
@@ -271,4 +272,103 @@ describe('IndexedDB seeding, custom cycle, free workout, and backup lifecycle', 
     expect(await testDb.workoutTemplates.count()).toBe(5);
     expect((await testDb.settings.get('app-settings'))?.currentTemplateId).toBe(createdAbc[0]!.id);
   });
+});
+
+it('merges independent databases without breaking history or replacing local data', async () => {
+  const local = createTestDb('local');
+  const source = createTestDb('source');
+  await Promise.all([ensureDatabaseSeeded(local), ensureDatabaseSeeded(source)]);
+  const active = await startAdHocWorkoutSession(local);
+  const localLeg = await local.exercises.where('seedKey').equals('leg-press').first();
+  const remoteLeg = await source.exercises.where('seedKey').equals('leg-press').first();
+  expect(remoteLeg!.id).not.toBe(localLeg!.id);
+  await addExerciseToActiveSession(active.id, localLeg!, local);
+  const original = await exportBackupPayload(local);
+  const tpl = await createTemplate({
+    name: 'Legs', description: '', cycleOrder: 0, scheduledDays: [],
+    exercises: [{ id: 'legs', exerciseId: remoteLeg!.id, order: 0, targetSets: 2,
+      minReps: 8, maxReps: 12, restSeconds: 120, targetRir: 2 }]
+  }, source);
+  const session = await startWorkoutFromTemplate(tpl.id, source);
+  const sets = await source.exerciseSets.toArray();
+  for (const set of sets) {
+    await updateExerciseSet(set.id, { weight: 120, reps: 10, completed: true }, source);
+  }
+  await completeWorkoutSession(session.id, {
+    notes: 'Keep', subjectiveRating: 4, discardIncompleteSets: false
+  }, source);
+  await source.exercises.add({
+    ...remoteLeg!, id: 'custom-leg', seedKey: undefined, isCustom: true,
+    name: 'Custom', alternativeExerciseIds: [remoteLeg!.id]
+  });
+  const raw = JSON.stringify(await exportBackupPayload(source));
+  const backup = validateBackupJson(raw).payload!;
+  const result = await importBackupPayload(backup, 'merge', local);
+  expect(result).toEqual({ importedSessions: 1, importedSets: 2, importedExercises: 1 });
+  expect((await local.exercises.get('custom-leg'))!.alternativeExerciseIds).toEqual([localLeg!.id]);
+  expect(backup.workoutTemplates[0]!.exercises[0]!.exerciseId).toBe(remoteLeg!.id);
+  expect((await local.workoutTemplates.get(tpl.id))!.exercises[0]!.exerciseId).toBe(localLeg!.id);
+  const imported = await local.workoutSessions.get(session.id);
+  expect(imported!.templateSnapshot.exercises[0]!.exerciseId).toBe(localLeg!.id);
+  expect(imported!.notes).toBe('Keep');
+  const importedSets = await local.exerciseSets.where('workoutSessionId').equals(session.id).toArray();
+  const first = importedSets[0]!;
+  const comparable = await getLastComparableWorkingSets(
+    localLeg!.id, first.equipmentVariantId, first.weightMode, local
+  );
+  expect(comparable.map(s => s.setNumber)).toEqual([1, 2]);
+  expect(comparable.every(s => s.weight === 120 && s.reps === 10)).toBe(true);
+  expect(await getLastComparableWorkingSets(
+    localLeg!.id, first.equipmentVariantId, first.weightMode, local, session.id
+  )).toEqual([]);
+  expect(await getLastComparableWorkingSets(
+    localLeg!.id, 'other-machine', first.weightMode, local
+  )).toEqual([]);
+  expect(importedSets).toEqual(backup.exerciseSets.map(s => ({ ...s, exerciseId: localLeg!.id })));
+  expect(await importBackupPayload(backup, 'merge', local)).toEqual({
+    importedExercises: 0, importedSessions: 0, importedSets: 0
+  });
+  expect(await local.workoutSessions.get(active.id)).toEqual(original.workoutSessions[0]);
+  expect(await local.exerciseSets.where('workoutSessionId').equals(active.id).toArray())
+    .toEqual(original.exerciseSets);
+  expect(await local.settings.get('app-settings')).toEqual(original.settings);
+});
+
+it('rolls back failed imports and preserves completed history after reopening', async () => {
+  const local = createTestDb('rollback');
+  await ensureDatabaseSeeded(local);
+  const session = await startAdHocWorkoutSession(local);
+  const exercise = (await local.exercises.toArray())[0]!;
+  await addExerciseToActiveSession(session.id, exercise, local);
+  const set = (await local.exerciseSets.toArray())[0]!;
+  await updateExerciseSet(set.id, { weight: 55, reps: 9, completed: true }, local);
+  await completeWorkoutSession(session.id, {
+    notes: 'Original', subjectiveRating: 5, discardIncompleteSets: true
+  }, local);
+  const original = await exportBackupPayload(local);
+  const duplicate = { ...original.exerciseSets[0]!, id: 'duplicate', workoutSessionId: 'new' };
+  const broken = {
+    ...original,
+    workoutSessions: [{ ...original.workoutSessions[0]!, id: 'new' }],
+    exerciseSets: [duplicate, duplicate]
+  };
+  for (const mode of ['merge', 'replace'] as const) {
+    await expect(importBackupPayload(broken, mode, local)).rejects.toThrow();
+    local.close();
+    await local.open();
+    expect(await local.workoutSessions.toArray()).toEqual(original.workoutSessions);
+    expect(await local.exerciseSets.toArray()).toEqual(original.exerciseSets);
+    expect(await local.exercises.toArray()).toEqual(original.exercises);
+    expect(await local.settings.get('app-settings')).toEqual(original.settings);
+  }
+});
+
+it('does not hide an ongoing workout when merging another active session', async () => {
+  const local = createTestDb('ongoing');
+  await ensureDatabaseSeeded(local);
+  const active = await startAdHocWorkoutSession(local);
+  const copy = await exportBackupPayload(local);
+  copy.workoutSessions = [{ ...active, id: 'different' }];
+  await expect(importBackupPayload(copy, 'merge', local)).rejects.toThrow('незавершённая');
+  expect(await local.workoutSessions.toArray()).toEqual([active]);
 });

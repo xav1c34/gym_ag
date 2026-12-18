@@ -851,7 +851,15 @@ export function SettingsPage() {
               <Button
                 variant="secondary"
                 onClick={async () => {
-                  const res = await importBackupPayload(pendingImport, 'merge', db);
+                  const res = await importBackupPayload(pendingImport, 'merge', db).catch((error) => {
+                    pushToast({
+                      title: 'Не удалось объединить данные',
+                      description: error instanceof Error ? error.message : 'Изменения отменены.',
+                      tone: 'error'
+                    });
+                    return null;
+                  });
+                  if (!res) return;
                   await refreshSettingsAndActive();
                   setPendingImport(null);
                   pushToast({
@@ -867,7 +875,13 @@ export function SettingsPage() {
               <Button
                 variant="destructive"
                 onClick={async () => {
-                  await importBackupPayload(pendingImport, 'replace', db);
+                  if (!window.confirm('Полностью заменить все местные тренировки и настройки данными из файла? Это действие нельзя отменить.')) return;
+                  try {
+                    await importBackupPayload(pendingImport, 'replace', db);
+                  } catch {
+                    pushToast({ title: 'Импорт отменён. Исходная база сохранена.', tone: 'error' });
+                    return;
+                  }
                   await refreshSettingsAndActive();
                   setPendingImport(null);
                   pushToast({

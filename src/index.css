@@ -206,3 +206,47 @@ dialog::backdrop {
     outline: 2px solid Highlight;
   }
 }
+
+/* Keep the software keyboard from lifting the fixed navigation above the inputs. */
+html:has(.workout-screen) {
+  scroll-padding-top: calc(9rem + env(safe-area-inset-top, 0px));
+}
+.workout-screen {
+  overflow-anchor: none;
+}
+.workout-screen input, .workout-screen textarea {
+  font-size: max(16px, 1em);
+}
+@media (pointer: coarse) {
+  main:has(.workout-screen :is(input, textarea):focus) ~ .safe-bottom-nav {
+    display: none;
+  }
+}
+dialog.exercise-order-menu:modal {
+  margin: 0 0 0 auto;
+  width: min(24rem, 94dvw);
+  height: 100dvh;
+  max-height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 20px 0 0 20px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+dialog.exercise-order-menu > div:last-child {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.workout-screen header :is(h1, p) {
+  text-wrap: nowrap;
+}
+body:has(.workout-screen) .toast-region {
+  top: calc(8.5rem + env(safe-area-inset-top, 0px));
+}
+body:has(.workout-screen) .toast-region > div {
+  pointer-events: none;
+}

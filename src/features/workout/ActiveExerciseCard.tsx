@@ -1,7 +1,5 @@
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowUp,
   Check,
   Copy,
   Info,
@@ -182,8 +180,8 @@ function SetRow({
       </div>
 
       {/* Inputs row: Weight (+/-) | Reps | RIR */}
-      <div className="grid grid-cols-12 gap-1.5">
-        <div className="col-span-6 min-w-0">
+      <div className="grid grid-cols-2 min-[425px]:grid-cols-[minmax(0,1.8fr)_minmax(56px,0.65fr)_minmax(56px,0.65fr)] gap-1.5">
+        <div className="col-span-2 min-[425px]:col-span-1 min-w-0">
           <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
             Вес (кг)
           </label>
@@ -216,7 +214,7 @@ function SetRow({
           </div>
         </div>
 
-        <div className="col-span-3 min-w-0">
+        <div className="min-w-0">
           <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
             Повт.
           </label>
@@ -231,7 +229,7 @@ function SetRow({
           />
         </div>
 
-        <div className="col-span-3 min-w-0">
+        <div className="min-w-0">
           <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
             RIR
           </label>
@@ -347,16 +345,13 @@ interface ActiveExerciseCardProps {
   allExercises: Exercise[];
   sets: ExerciseSet[];
   previousSets: ExerciseSet[];
-  completedSets?: ExerciseSet[];
+  loadCompletedSets: () => Promise<ExerciseSet[]>;
   activeExerciseIds?: string[];
   anthropometryNotes?: string;
   progression: ProgressionRecommendation;
   plateau: PlateauAnalysisResult;
   recordSummary?: ExerciseRecordSummary;
   equipmentVariants: EquipmentVariant[];
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  onMove: (direction: -1 | 1) => void;
   onToggleSkip: () => void;
   onUpdateNotes: (notes: string) => void;
   onUpdateRestSeconds: (seconds: number) => void;
@@ -381,16 +376,13 @@ export function ActiveExerciseCard({
   allExercises,
   sets,
   previousSets,
-  completedSets = [],
+  loadCompletedSets,
   activeExerciseIds = [],
   anthropometryNotes = '',
   progression,
   plateau,
   recordSummary,
   equipmentVariants,
-  canMoveUp,
-  canMoveDown,
-  onMove,
   onToggleSkip,
   onUpdateNotes,
   onUpdateRestSeconds,
@@ -495,26 +487,6 @@ export function ActiveExerciseCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          {canMoveUp && (
-            <button
-              type="button"
-              aria-label={`Переместить ${exerciseSnapshot.exerciseName} вверх`}
-              onClick={() => onMove(-1)}
-              className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] cursor-pointer"
-            >
-              <ArrowUp className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
-          {canMoveDown && (
-            <button
-              type="button"
-              aria-label={`Переместить ${exerciseSnapshot.exerciseName} вниз`}
-              onClick={() => onMove(1)}
-              className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] cursor-pointer"
-            >
-              <ArrowDown className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
           <button
             type="button"
             aria-label={`Техника и описание ${exerciseSnapshot.exerciseName}`}
@@ -925,7 +897,7 @@ export function ActiveExerciseCard({
                         currentExercise: exerciseSnapshot,
                         allExercises,
                         previousSetsForCurrent: previousSets,
-                        completedSets,
+                        completedSets: await loadCompletedSets(),
                         activeExerciseIds,
                         userReason: aiSwapReason,
                         anthropometryNotes

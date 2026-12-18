@@ -158,7 +158,7 @@ export function useRestTimer(session: WorkoutSession | null) {
   return {
     timer,
     remainingSeconds,
-    isPaused: timer?.pausedRemainingMs !== null,
+    isPaused: timer !== null && timer.pausedRemainingMs !== null,
     isFinished: Boolean(timer && remainingSeconds === 0 && timer.pausedRemainingMs === null),
     startTimer,
     addSeconds,

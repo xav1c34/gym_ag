@@ -10,7 +10,7 @@ export function ToastRegion() {
       role="region"
       aria-label="Уведомления"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-0 z-50 flex flex-col items-center gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))]"
+      className="toast-region pointer-events-none fixed inset-x-0 top-0 z-50 flex flex-col items-center gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))]"
     >
       {toasts.map((toast) => {
         const Icon =
@@ -56,7 +56,7 @@ export function ToastRegion() {
               type="button"
               aria-label="Закрыть уведомление"
               onClick={() => dismissToast(toast.id)}
-              className="inline-flex h-[44px] w-[44px] -my-2 -mr-2 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="pointer-events-auto inline-flex h-[44px] w-[44px] -my-2 -mr-2 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>

@@ -8,7 +8,6 @@ import {
 import {
   type ActiveTimerState,
   type AppSettings,
-  type BackupPayload,
   type BodyMeasurement,
   type EquipmentVariant,
   type Exercise,
@@ -22,9 +21,7 @@ import {
   type WorkoutTemplate
 } from '@/types';
 import { PROGRAM_PRESETS } from '@/data/program';
-import { backupPayloadSchema } from '@/utils/validation';
 import {
-  CURRENT_SCHEMA_VERSION,
   createId,
   db,
   type GymTrackDatabase
@@ -398,38 +395,25 @@ export async function getLastComparableWorkingSets(
   targetDb: GymTrackDatabase = db,
   excludeSessionId?: string
 ): Promise<ExerciseSet[]> {
-  const completedSessions = await targetDb.workoutSessions
-    .where('status')
-    .equals('completed')
+  const matches = await targetDb.exerciseSets.where('exerciseId').equals(exerciseId)
+    .filter(s => s.completed && s.setType === 'working' &&
+      s.equipmentVariantId === equipmentVariantId && s.weightMode === weightMode &&
+      s.workoutSessionId !== excludeSessionId)
     .toArray();
+  if (!matches.length) return [];
 
-  const sortedSessions = completedSessions
-    .filter((s) => s.id !== excludeSessionId)
-    .toSorted((a, b) => (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt));
-
-  for (const session of sortedSessions) {
-    const sets = await targetDb.exerciseSets
-      .where('workoutSessionId')
-      .equals(session.id)
-      .toArray();
-
-    const matching = sets
-      .filter(
-        (s) =>
-          s.exerciseId === exerciseId &&
-          s.completed &&
-          s.setType === 'working' &&
-          s.equipmentVariantId === equipmentVariantId &&
-          s.weightMode === weightMode
-      )
-      .toSorted((a, b) => a.setNumber - b.setNumber);
-
-    if (matching.length > 0) {
-      return matching;
+  const ids = [...new Set(matches.map(s => s.workoutSessionId))].sort();
+  const sessions = await targetDb.workoutSessions.bulkGet(ids);
+  let latest: WorkoutSession | undefined;
+  for (const session of sessions) {
+    if (session?.status !== 'completed') continue;
+    if (!latest || (session.completedAt ?? session.startedAt)
+      .localeCompare(latest.completedAt ?? latest.startedAt) > 0) {
+      latest = session;
     }
   }
-
-  return [];
+  return matches.filter(s => s.workoutSessionId === latest?.id)
+    .sort((a, b) => a.setNumber - b.setNumber);
 }
 
 function createPreFilledSetsForExercise(
@@ -1267,160 +1251,7 @@ export async function deleteBodyMeasurement(
   await targetDb.bodyMeasurements.delete(id);
 }
 
-export async function exportBackupPayload(
-  targetDb: GymTrackDatabase = db
-): Promise<BackupPayload> {
-  await ensureDatabaseSeeded(targetDb);
-  const [settings, exercises, workoutTemplates, workoutSessions, exerciseSets, bodyMeasurements] =
-    await Promise.all([
-      getSettings(targetDb),
-      targetDb.exercises.toArray(),
-      targetDb.workoutTemplates.toArray(),
-      targetDb.workoutSessions.toArray(),
-      targetDb.exerciseSets.toArray(),
-      targetDb.bodyMeasurements.toArray()
-    ]);
-
-  const exportedAt = new Date().toISOString();
-  await targetDb.settings.update('app-settings', { lastBackupAt: exportedAt });
-
-  return {
-    schemaVersion: CURRENT_SCHEMA_VERSION,
-    exportedAt,
-    profile: settings.userProfile,
-    settings: { ...settings, lastBackupAt: exportedAt },
-    exercises,
-    workoutTemplates,
-    workoutSessions,
-    exerciseSets,
-    bodyMeasurements
-  };
-}
-
-export function validateBackupJson(rawText: string): {
-  ok: boolean;
-  payload?: BackupPayload;
-  error?: string;
-} {
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(rawText);
-  } catch {
-    return { ok: false, error: 'Файл не является корректным JSON.' };
-  }
-
-  const result = backupPayloadSchema.safeParse(parsedJson);
-  if (!result.success) {
-    const firstIssue = result.error.issues[0];
-    return {
-      ok: false,
-      error: `Некорректная структура резервной копии: ${firstIssue?.path.join('.') || 'корень'} — ${firstIssue?.message ?? 'ошибка валидации'}`
-    };
-  }
-
-  if (result.data.schemaVersion > CURRENT_SCHEMA_VERSION) {
-    return {
-      ok: false,
-      error: `Версия схемы файла (${result.data.schemaVersion}) новее текущей версии приложения (${CURRENT_SCHEMA_VERSION}). Обновите приложение.`
-    };
-  }
-
-  return { ok: true, payload: result.data };
-}
-
-export async function importBackupPayload(
-  payload: BackupPayload,
-  mode: 'merge' | 'replace',
-  targetDb: GymTrackDatabase = db
-): Promise<{ importedSessions: number; importedSets: number; importedExercises: number }> {
-  return targetDb.transaction(
-    'rw',
-    [
-      targetDb.exercises,
-      targetDb.workoutTemplates,
-      targetDb.workoutSessions,
-      targetDb.exerciseSets,
-      targetDb.bodyMeasurements,
-      targetDb.settings
-    ],
-    async () => {
-      if (mode === 'replace') {
-        await Promise.all([
-          targetDb.exercises.clear(),
-          targetDb.workoutTemplates.clear(),
-          targetDb.workoutSessions.clear(),
-          targetDb.exerciseSets.clear(),
-          targetDb.bodyMeasurements.clear(),
-          targetDb.settings.clear()
-        ]);
-
-        if (payload.exercises.length > 0) await targetDb.exercises.bulkAdd(payload.exercises);
-        if (payload.workoutTemplates.length > 0) {
-          await targetDb.workoutTemplates.bulkAdd(payload.workoutTemplates);
-        }
-        if (payload.workoutSessions.length > 0) {
-          await targetDb.workoutSessions.bulkAdd(payload.workoutSessions);
-        }
-        if (payload.exerciseSets.length > 0) {
-          await targetDb.exerciseSets.bulkAdd(payload.exerciseSets);
-        }
-        if (payload.bodyMeasurements.length > 0) {
-          await targetDb.bodyMeasurements.bulkAdd(payload.bodyMeasurements);
-        }
-        await targetDb.settings.put({
-          ...payload.settings,
-          id: 'app-settings',
-          userProfile: payload.profile ?? payload.settings.userProfile
-        });
-
-        return {
-          importedSessions: payload.workoutSessions.length,
-          importedSets: payload.exerciseSets.length,
-          importedExercises: payload.exercises.length
-        };
-      }
-
-      // Merge mode: prevent duplicates by id (and seedKey for exercises)
-      const [existingEx, existingTpl, existingSes, existingSets, existingMeas] = await Promise.all([
-        targetDb.exercises.toArray(),
-        targetDb.workoutTemplates.toArray(),
-        targetDb.workoutSessions.toArray(),
-        targetDb.exerciseSets.toArray(),
-        targetDb.bodyMeasurements.toArray()
-      ]);
-
-      const exIds = new Set(existingEx.map((e) => e.id));
-      const exSeedKeys = new Set(existingEx.map((e) => e.seedKey).filter(Boolean));
-      const newExercises = payload.exercises.filter(
-        (e) => !exIds.has(e.id) && (!e.seedKey || !exSeedKeys.has(e.seedKey))
-      );
-
-      const tplIds = new Set(existingTpl.map((t) => t.id));
-      const newTemplates = payload.workoutTemplates.filter((t) => !tplIds.has(t.id));
-
-      const sesIds = new Set(existingSes.map((s) => s.id));
-      const newSessions = payload.workoutSessions.filter((s) => !sesIds.has(s.id));
-
-      const setIds = new Set(existingSets.map((s) => s.id));
-      const newSets = payload.exerciseSets.filter((s) => !setIds.has(s.id));
-
-      const measIds = new Set(existingMeas.map((m) => m.id));
-      const newMeas = payload.bodyMeasurements.filter((m) => !measIds.has(m.id));
-
-      if (newExercises.length > 0) await targetDb.exercises.bulkAdd(newExercises);
-      if (newTemplates.length > 0) await targetDb.workoutTemplates.bulkAdd(newTemplates);
-      if (newSessions.length > 0) await targetDb.workoutSessions.bulkAdd(newSessions);
-      if (newSets.length > 0) await targetDb.exerciseSets.bulkAdd(newSets);
-      if (newMeas.length > 0) await targetDb.bodyMeasurements.bulkAdd(newMeas);
-
-      return {
-        importedSessions: newSessions.length,
-        importedSets: newSets.length,
-        importedExercises: newExercises.length
-      };
-    }
-  );
-}
+export { exportBackupPayload, importBackupPayload, validateBackupJson } from './backup';
 
 export function buildHistoryCsv(
   sessions: WorkoutSession[],
