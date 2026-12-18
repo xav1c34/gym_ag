@@ -6,11 +6,14 @@ import type { SessionExerciseSnapshot } from '@/types';
 
 interface Props {
   exercises: SessionExerciseSnapshot[];
+  onJump: (id: string) => void;
+  counts: Map<string, string>;
   onSave: (ids: string[]) => Promise<void>;
   onClose: () => void;
 }
 
-export function ExerciseOrderMenu({ exercises, onSave, onClose }: Props) {
+export function ExerciseOrderMenu({ exercises, onSave, onClose, counts, onJump }: Props) {
+  const [sorting, setSorting] = React.useState(false);
   const [items, setItems] = React.useState(exercises);
   const [selected, setSelected] = React.useState<number | null>(null);
   const [target, setTarget] = React.useState<number | null>(null);
@@ -58,7 +61,7 @@ export function ExerciseOrderMenu({ exercises, onSave, onClose }: Props) {
   return (
     <ModalDialog open onClose={onClose} title="Порядок упражнений"
       className="exercise-order-menu"
-      description="Перетащите за ручку или нажмите на упражнение, затем на нужное место.">
+      description={sorting ? "Выберите упражнение, затем новое место." : "Нажмите для перехода или перетащите за ручку."}>
       <ol ref={list} className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
         {items.map((item, index) => {
           const picked = selected === index || drag.current?.from === index;
@@ -70,17 +73,26 @@ export function ExerciseOrderMenu({ exercises, onSave, onClose }: Props) {
               }`}>
               <button type="button" disabled={saving} aria-pressed={picked}
                 className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-3 text-left text-sm font-medium"
-                onClick={() => selected === null ? setSelected(index) : move(selected, index)}>
+                onClick={() => {
+                  if (!sorting) { onClose(); onJump(item.id); }
+                  else if (selected === null) setSelected(index);
+                  else move(selected, index);
+                }}>
                 <span className="font-bold tabular-nums text-[var(--accent-text)]">{index + 1}</span>
-                <span className="min-w-0">{item.exerciseName}</span>
+                <span className="min-w-0">{item.exerciseName}
+                  <span className="block text-xs text-[var(--text-secondary)]">
+                    {item.skipped ? 'Пропущено' : item.deferred ? 'Занято · ' : ''}{counts.get(item.id)}
+                  </span>
+                </span>
               </button>
               <button type="button" aria-label={`Перетащить ${item.exerciseName}`}
                 disabled={saving}
                 className="grid w-12 shrink-0 touch-none select-none place-items-center self-stretch cursor-grab text-[var(--text-secondary)] active:cursor-grabbing"
-                onClick={e => { if (!e.detail) setSelected(index); }}
+                onClick={e => { if (!e.detail) { setSorting(true); setSelected(index); } }}
                 onPointerDown={e => {
                   if (!e.isPrimary || e.button !== 0 || drag.current) return;
                   e.currentTarget.setPointerCapture(e.pointerId);
+                  setSorting(true);
                   setSelected(null);
                   drag.current = { from: index, pointer: e.pointerId, y: e.clientY, frame: 0 };
                   track();
@@ -104,6 +116,10 @@ export function ExerciseOrderMenu({ exercises, onSave, onClose }: Props) {
       <p className="my-3 text-xs text-[var(--text-secondary)]" aria-live="polite">
         {error || (selected === null ? 'Изменится только текущая тренировка.' : 'Выберите новое место для упражнения №' + (selected + 1))}
       </p>
+      <Button variant="secondary" className="mb-2 w-full" disabled={saving}
+        onClick={() => {setSelected(null); setSorting(!sorting);}}>
+        {sorting ? 'К навигации' : 'Переставить нажатием'}
+      </Button>
       <Button className="w-full" disabled={saving} onClick={async () => {
         setSaving(true);
         try {

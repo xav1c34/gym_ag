@@ -48,9 +48,11 @@ import type {
 import { filterAndRankExercises, type MuscleFilterOption } from '@/utils/exerciseSearch';
 import { countTemplateWorkingSets } from '@/utils/metrics';
 import { computePlannedProgramMuscleVolume } from '@/utils/muscleVolume';
-import { formatNumber } from '@/utils/validation';
+import { useMass } from '@/hooks/useMass';
 
 export function ProgramPage() {
+  const mass = useMass();
+  const increments = useAppStore(s => s.settings?.defaultWeightIncrements);
   const pushToast = useAppStore((s) => s.pushToast);
   const refreshSettingsAndActive = useAppStore((s) => s.refreshSettingsAndActive);
   const hasAiEnabled = useAppStore((s) => s.hasAiEnabled);
@@ -426,7 +428,7 @@ export function ProgramPage() {
                     <p className="mt-1 text-xs text-[var(--text-secondary)]">
                       {ex.primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')} ·{' '}
                       {EQUIPMENT_LABELS[ex.equipment]} · {ex.recommendedRepRange.min}–
-                      {ex.recommendedRepRange.max} повт. · шаг {formatNumber(ex.weightIncrement)} кг
+                      {ex.recommendedRepRange.max} повт. · шаг {mass.label(ex.isCustom ? ex.weightIncrement : increments?.[ex.equipment] ?? ex.weightIncrement)}
                       {matchedViaAlias ? ` · тег: «${matchedViaAlias}»` : ''}
                     </p>
                   </div>

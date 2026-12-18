@@ -209,7 +209,7 @@ dialog::backdrop {
 
 /* Keep the software keyboard from lifting the fixed navigation above the inputs. */
 html:has(.workout-screen) {
-  scroll-padding-top: calc(9rem + env(safe-area-inset-top, 0px));
+  scroll-padding-top: calc(12rem + env(safe-area-inset-top, 0px));
 }
 .workout-screen {
   overflow-anchor: none;
@@ -245,8 +245,45 @@ dialog.exercise-order-menu > div:last-child {
   text-wrap: nowrap;
 }
 body:has(.workout-screen) .toast-region {
-  top: calc(8.5rem + env(safe-area-inset-top, 0px));
+  top: calc(11.5rem + env(safe-area-inset-top, 0px));
 }
 body:has(.workout-screen) .toast-region > div {
   pointer-events: none;
+}
+
+.workout-focus .set-editor {
+  padding: 6px;
+}
+.workout-focus input {
+  font-size: 20px;
+}
+@media (max-height: 700px) {
+  .workout-screen:has(:is(input,textarea):focus) header > div:first-child,
+  .workout-screen:has(:is(input,textarea):focus) header > div:nth-child(2) { display:none; }
+  .workout-focus .set-editor { padding-block: 0 5px; }
+  .workout-focus .set-editor > div { margin-block: 2px; }
+  .workout-focus .set-editor label { font-size: 10px; margin: 0; }
+  .workout-focus .focus-card { padding: 6px; }
+  .workout-focus .focus-card h2 { font-size: 14px; }
+  .workout-focus header { padding-block: 0; }
+  .workout-focus .focus-card .mt-1 { margin-top: 0; }
+}
+
+.workout-focus .focus-card { display: flex; flex-direction: column; }
+.workout-focus .focus-card > :first-child { order: -3; }
+.workout-focus .set-list { order: -2; }
+.workout-focus .focus-hint { order: -1; }
+
+@media (max-height: 700px) {
+  .workout-focus { display:flex; flex-direction:column; }
+  .workout-focus header { order: -2; }
+  .workout-focus .workout-cards { order:-1; }
+  .workout-focus .focus-nav { order: 0; }
+  .workout-focus .focus-card .set-editor { background:transparent; border:none; padding:0; }
+  .workout-focus .set-editor > div:first-child { margin:0; }
+  .workout-focus .set-editor > div.grid { gap:3px; }
+  .workout-focus .set-editor > button { margin-top:4px; }
+  .workout-focus .focus-card > div:first-child p { line-height:13px;font-size:11px; }
+  .workout-focus header > div:nth-child(2) { display:none; }
+  main:has(.workout-focus) { padding-top:env(safe-area-inset-top,0px); }
 }

@@ -284,7 +284,7 @@ export async function suggestSmartExerciseSwap(params: {
       const hist = maxWeightByExId.get(e.id);
       const flags = [
         activeSetIds.has(e.id) ? 'уже в текущей тренировке' : '',
-        hist ? `прошлый вес: ${hist.weight}кг` : ''
+        hist ? `исторический максимум: ${hist.weight}кг` : ''
       ]
         .filter(Boolean)
         .join(', ');

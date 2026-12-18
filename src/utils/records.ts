@@ -29,6 +29,8 @@ export interface RecentPersonalRecordItem {
   sessionId: string;
 }
 
+const kgLabel = (value: number, precision = 2) => formatNumber(value, precision) + ' кг';
+
 export function normalizeWeightKey(weight: number): string {
   return String(Math.round(weight * 100) / 100);
 }
@@ -49,13 +51,13 @@ export function computePersonalRecords(
 
   const snapshotMetaMap = new Map<
     string,
-    { exerciseName: string; variantName: string }
+    { exerciseName: string; variantName: string; names?: Record<string,string> }
   >();
   for (const session of completedSessionMap.values()) {
     for (const ex of session.templateSnapshot.exercises) {
       snapshotMetaMap.set(`${session.id}::${ex.id}`, {
         exerciseName: ex.exerciseName,
-        variantName: ex.equipmentVariantName
+        names: ex.variantNames, variantName: ex.equipmentVariantName
       });
     }
   }
@@ -87,7 +89,7 @@ export function computePersonalRecords(
         exerciseId: s.exerciseId,
         exerciseName: meta?.exerciseName ?? exerciseNameMap.get(s.exerciseId) ?? 'Упражнение',
         equipmentVariantId: s.equipmentVariantId,
-        equipmentVariantName: meta?.variantName ?? s.equipmentVariantId,
+        equipmentVariantName: meta?.names?.[s.equipmentVariantId] ?? meta?.variantName ?? s.equipmentVariantId,
         weightMode: s.weightMode,
         maxWeight: null,
         bestE1rm: null,
@@ -177,8 +179,9 @@ export function computePersonalRecords(
 export function detectNewSetPersonalRecords(params: {
   candidateSet: ExerciseSet;
   priorComparableSets: ExerciseSet[];
+  label?: typeof kgLabel;
 }): Array<{ kind: 'max_weight' | 'best_e1rm' | 'max_reps'; message: string }> {
-  const { candidateSet, priorComparableSets } = params;
+  const { candidateSet, priorComparableSets, label = kgLabel } = params;
   if (candidateSet.setType !== 'working' || candidateSet.reps <= 0 || candidateSet.weight <= 0) {
     return [];
   }
@@ -208,7 +211,7 @@ export function detectNewSetPersonalRecords(params: {
   if (candidateSet.weight > prevMaxWeight) {
     achievements.push({
       kind: 'max_weight',
-      message: `Новый рекорд веса: ${formatNumber(candidateSet.weight)} кг`
+      message: `Новый рекорд веса: ${label(candidateSet.weight)}`
     });
   }
 
@@ -220,7 +223,7 @@ export function detectNewSetPersonalRecords(params: {
   if (currentE1rm > prevBestE1rm + 0.1) {
     achievements.push({
       kind: 'best_e1rm',
-      message: `Новый расчётный 1ПМ: ${formatNumber(currentE1rm)} кг`
+      message: `Новый расчётный 1ПМ: ${label(currentE1rm)}`
     });
   }
 
@@ -232,7 +235,7 @@ export function detectNewSetPersonalRecords(params: {
     if (candidateSet.reps > prevMaxReps) {
       achievements.push({
         kind: 'max_reps',
-        message: `Максимум повторений на ${formatNumber(candidateSet.weight)} кг: ${candidateSet.reps}`
+        message: `Максимум повторений на ${label(candidateSet.weight)}: ${candidateSet.reps}`
       });
     }
   }
@@ -242,7 +245,7 @@ export function detectNewSetPersonalRecords(params: {
 
 export function getRecentPersonalRecordsList(
   recordsMap: Map<string, ExerciseRecordSummary>,
-  limit = 6
+  limit = 6, label = kgLabel
 ): RecentPersonalRecordItem[] {
   const items: RecentPersonalRecordItem[] = [];
 
@@ -255,7 +258,7 @@ export function getRecentPersonalRecordsList(
         equipmentVariantName: rec.equipmentVariantName,
         kind: 'max_weight',
         label: 'Макс. вес',
-        valueText: `${formatNumber(rec.maxWeight.weight)} кг × ${rec.maxWeight.reps}`,
+        valueText: `${label(rec.maxWeight.weight)} × ${rec.maxWeight.reps}`,
         dateIso: rec.maxWeight.dateIso,
         sessionId: rec.maxWeight.sessionId
       });
@@ -268,7 +271,7 @@ export function getRecentPersonalRecordsList(
         equipmentVariantName: rec.equipmentVariantName,
         kind: 'best_e1rm',
         label: 'Лучший e1RM',
-        valueText: `${formatNumber(rec.bestE1rm.e1rm)} кг`,
+        valueText: `${label(rec.bestE1rm.e1rm)}`,
         dateIso: rec.bestE1rm.dateIso,
         sessionId: rec.bestE1rm.sessionId
       });
@@ -284,7 +287,7 @@ export function findSessionNewRecords(
   sessionId: string,
   allSessions: WorkoutSession[],
   allSets: ExerciseSet[],
-  exercises: Exercise[]
+  exercises: Exercise[], label = kgLabel
 ): RecentPersonalRecordItem[] {
   const target = allSessions.find((s) => s.id === sessionId);
   if (!target) return [];
@@ -318,7 +321,7 @@ export function findSessionNewRecords(
         equipmentVariantName: after.equipmentVariantName,
         kind: 'max_weight',
         label: 'Макс. рабочий вес',
-        valueText: `${formatNumber(after.maxWeight.weight)} кг × ${after.maxWeight.reps}`,
+        valueText: `${label(after.maxWeight.weight)} × ${after.maxWeight.reps}`,
         dateIso: after.maxWeight.dateIso,
         sessionId
       });
@@ -335,7 +338,7 @@ export function findSessionNewRecords(
         equipmentVariantName: after.equipmentVariantName,
         kind: 'best_e1rm',
         label: 'Расчётный 1ПМ',
-        valueText: `${formatNumber(after.bestE1rm.e1rm)} кг`,
+        valueText: `${label(after.bestE1rm.e1rm)}`,
         dateIso: after.bestE1rm.dateIso,
         sessionId
       });
@@ -353,7 +356,7 @@ export function findSessionNewRecords(
         equipmentVariantName: after.equipmentVariantName,
         kind: 'max_tonnage',
         label: 'Тоннаж упражнения',
-        valueText: `${formatNumber(after.maxSessionTonnage.tonnage, 0)} кг`,
+        valueText: `${label(after.maxSessionTonnage.tonnage, 0)}`,
         dateIso: after.maxSessionTonnage.dateIso,
         sessionId
       });

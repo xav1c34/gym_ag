@@ -15,7 +15,7 @@ export default defineConfig({
   projects: [
     {
       name: 'webkit-workout',
-      grep: /keeps the timer/,
+      grep: /keeps the timer|Workout safety/,
       use: { ...devices['iPhone 14'], browserName: 'webkit' }
     },
     {

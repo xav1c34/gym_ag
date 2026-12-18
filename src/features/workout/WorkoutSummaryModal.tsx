@@ -1,3 +1,4 @@
+import { useMass } from '@/hooks/useMass';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getSessionSets } from '@/db/repositories';
 import { AlertTriangle, CheckCircle2, Trophy } from 'lucide-react';
@@ -10,7 +11,6 @@ import type { Exercise, ExerciseSet, WorkoutSession } from '@/types';
 import { formatDurationCompact } from '@/utils/date';
 import { computeSessionSummaryMetrics } from '@/utils/metrics';
 import { findSessionNewRecords } from '@/utils/records';
-import { formatNumber } from '@/utils/validation';
 
 interface WorkoutSummaryModalProps {
   open: boolean;
@@ -41,6 +41,7 @@ export function WorkoutSummaryModal({
   userBodyWeightKg,
   onConfirmFinish
 }: WorkoutSummaryModalProps) {
+  const mass = useMass();
   const [rating, setRating] = React.useState<number | null>(session.subjectiveRating ?? 4);
   const [notes, setNotes] = React.useState(session.notes ?? '');
   const [saving, setSaving] = React.useState(false);
@@ -94,7 +95,7 @@ export function WorkoutSummaryModal({
     session.id,
     [...allCompletedSessions, previewSession],
     [...allCompletedSets, ...sessionSets.filter((s) => s.completed)],
-    exercises
+    exercises, mass.label
   );
 
   const handleFinish = async (discardIncompleteSets: boolean) => {
@@ -166,12 +167,12 @@ export function WorkoutSummaryModal({
           <div className="col-span-2 rounded-2xl bg-[var(--bg-secondary)] p-3">
             <span className="block text-xs text-[var(--text-secondary)]">Суммарный тоннаж</span>
             <strong className="mt-0.5 block text-lg font-bold text-[var(--accent-text)] tabular-nums">
-              {formatNumber(previewMetrics.totalTonnageKg, 0)} кг
+              {mass.label(previewMetrics.totalTonnageKg, 0)}
             </strong>
             {prevAnalogMetrics && tonnageDiff !== null && (
               <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
                 К прошлой «{previousAnalog?.templateSnapshot.name}»:{' '}
-                {tonnageDiff >= 0 ? `+${formatNumber(tonnageDiff, 0)}` : formatNumber(tonnageDiff, 0)} кг (
+                {tonnageDiff >= 0 ? '+' : ''}{mass.label(tonnageDiff, 0)} (
                 {previewMetrics.workingSetsCount - prevAnalogMetrics.workingSetsCount >= 0 ? '+' : ''}
                 {previewMetrics.workingSetsCount - prevAnalogMetrics.workingSetsCount} подх.)
               </span>

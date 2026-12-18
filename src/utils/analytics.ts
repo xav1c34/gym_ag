@@ -61,7 +61,7 @@ export function getAvailableComparabilityVariants(
       map.set(key, {
         key,
         equipmentVariantId: s.equipmentVariantId,
-        equipmentVariantName: snap?.equipmentVariantName ?? s.equipmentVariantId,
+        equipmentVariantName: snap?.variantNames?.[s.equipmentVariantId] ?? snap?.equipmentVariantName ?? s.equipmentVariantId,
         weightMode: s.weightMode
       });
     }

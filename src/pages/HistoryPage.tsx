@@ -1,3 +1,5 @@
+import { useMass } from '@/hooks/useMass';
+import { Recovery } from '@/features/workout/Recovery';
 import {
   addMonths,
   eachDayOfInterval,
@@ -44,9 +46,10 @@ import type { ExerciseSet, SetSide, SetType, WorkoutSession } from '@/types';
 import { formatDurationCompact, formatRussianDate, getLocalDateKey } from '@/utils/date';
 import { computeSessionSummaryMetrics } from '@/utils/metrics';
 import { findSessionNewRecords } from '@/utils/records';
-import { formatNumber, parseLocalizedNumber } from '@/utils/validation';
+import { parseLocalizedNumber } from '@/utils/validation';
 
 export function HistoryPage() {
+  const mass = useMass();
   const settings = useAppStore((s) => s.settings);
   const activeSession = useAppStore((s) => s.activeSession);
   const setActiveSession = useAppStore((s) => s.setActiveSession);
@@ -164,7 +167,9 @@ export function HistoryPage() {
     return eachDayOfInterval({ start, end });
   }, [calendarMonth]);
 
+  const originalSets = React.useRef<ExerciseSet[]>([]);
   const openEditor = (session: WorkoutSession) => {
+    originalSets.current = allSets.filter(row => row.workoutSessionId === session.id);
     setEditingSession(structuredClone(session));
     setEditingSets(
       structuredClone(
@@ -179,11 +184,18 @@ export function HistoryPage() {
   const handleSaveRetroactive = async (e: React.FormEvent) => {
     e.preventDefault();
     const exMap = new Map(exercises.map((ex) => [ex.id, ex]));
+    if (retroRows.some(row => {
+      const w = mass.parse(row.weightStr);
+      const reps = parseLocalizedNumber(row.repsStr);
+      return w == null || w < 0 || w > 2000 || !reps || !Number.isInteger(reps) || reps < 1 || reps > 500;
+    })) return window.alert('Проверьте вес и количество повторений');
+    if (retroRows.some(row => (mass.parse(row.weightStr) ?? 0) >= 400) &&
+        !window.confirm('В записи есть большой вес. Сохранить?')) return;
     const setsByExercise = retroRows
       .map((row) => {
         const ex = exMap.get(row.exerciseId);
         if (!ex) return null;
-        const w = Math.max(0, parseLocalizedNumber(row.weightStr) ?? 0);
+        const w = Math.max(0, mass.parse(row.weightStr) ?? 0);
         const r = Math.max(0, Math.round(parseLocalizedNumber(row.repsStr) ?? 0));
         const rirParsed = row.rirStr.trim() === '' ? null : parseLocalizedNumber(row.rirStr);
         const rir =
@@ -230,6 +242,7 @@ export function HistoryPage() {
         </Button>
       </header>
 
+      <Recovery />
       {/* Mode toggle + filters */}
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1">
         <button
@@ -427,7 +440,7 @@ export function HistoryPage() {
                   </div>
                   <div className="rounded-xl bg-[var(--bg-secondary)] px-2.5 py-2">
                     <span className="block text-[11px] text-[var(--text-secondary)]">Тоннаж</span>
-                    <strong>{formatNumber(metrics.totalTonnageKg, 0)} кг</strong>
+                    <strong>{mass.label(metrics.totalTonnageKg, 0)}</strong>
                   </div>
                 </div>
 
@@ -521,7 +534,7 @@ export function HistoryPage() {
                             {s.setType === 'warmup' ? ' · разминка' : ''}
                           </span>
                           <strong className="text-[var(--text-primary)]">
-                            {formatNumber(s.weight)} кг × {s.reps}
+                            {mass.label(s.weight)} × {s.reps}
                             {s.rir !== null ? ` (RIR ${s.rir})` : ''}
                           </strong>
                         </li>
@@ -602,7 +615,7 @@ export function HistoryPage() {
 
             <div className="space-y-2">
               <h2 className="text-xs font-bold uppercase text-[var(--text-secondary)]">
-                Подходы
+                Подходы · {mass.unit}
               </h2>
               {editingSets.map((s) => {
                 const snap = editingSession.templateSnapshot.exercises.find(
@@ -619,14 +632,14 @@ export function HistoryPage() {
                     <NumericInput
                       className="col-span-3 text-center"
                       min={0}
-                      max={2000}
-                      fallbackValue={s.weight}
-                      aria-label="Вес"
-                      value={s.weight}
+                      max={mass.display(2000)}
+                      fallbackValue={mass.display(s.weight)}
+                      aria-label={'Вес · ' + mass.unit}
+                      value={mass.display(s.weight)}
                       onCommit={(val) => {
                         setEditingSets((prev) =>
                           prev.map((item) =>
-                            item.id === s.id ? { ...item, weight: val } : item
+                            item.id === s.id ? { ...item, weight: mass.kg(val) } : item
                           )
                         );
                       }}
@@ -680,7 +693,17 @@ export function HistoryPage() {
               <Button
                 variant="primary"
                 onClick={async () => {
-                  await saveEditedSessionAndSets(editingSession, editingSets, db);
+                  const unusual = editingSets.some(s => {
+                    const old = originalSets.current.find(row => row.id === s.id);
+                    return old && ((old.weight !== s.weight && (s.weight >= 400 || (old.weight > 0 && s.weight > old.weight * 2.5))) ||
+                      (old.reps !== s.reps && s.reps > Math.max(50,old.reps*3)));
+                  });
+                  if (unusual && !window.confirm('Большое изменение веса или повторений. Сохранить?')) return;
+                  try {
+                    await saveEditedSessionAndSets(editingSession, editingSets, db, originalSets.current);
+                  } catch {
+                    return window.alert('Не удалось сохранить изменения. Откройте свежую запись в истории.');
+                  }
                   setEditingSession(null);
                   pushToast({ title: 'История и рекорды обновлены', tone: 'success' });
                 }}
@@ -697,7 +720,7 @@ export function HistoryPage() {
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         title="Удалить тренировку?"
-        description="Запись будет удалена из истории, а личные рекорды автоматически пересчитаются."
+        description="Запись будет перемещена в корзину, а личные рекорды автоматически пересчитаются."
       >
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
@@ -709,7 +732,7 @@ export function HistoryPage() {
               if (deleteTarget) {
                 await deleteWorkoutSession(deleteTarget.id, db);
                 setDeleteTarget(null);
-                pushToast({ title: 'Тренировка удалена', tone: 'info' });
+                pushToast({ title: 'Тренировка в корзине', tone: 'info' });
               }
             }}
           >
@@ -767,13 +790,13 @@ export function HistoryPage() {
                 className="rounded-xl bg-[var(--bg-secondary)] p-2.5 text-xs space-y-1.5"
               >
                 <p className="font-semibold text-[var(--text-primary)]">
-                  {row.exerciseName} ({row.setsCount} подх.)
+                  {row.exerciseName} ({row.setsCount} подх. · {mass.unit})
                 </p>
                 <div className="grid grid-cols-3 gap-1.5">
                   <Input
                     type="text"
                     inputMode="decimal"
-                    placeholder="Вес"
+                    placeholder={mass.unit}
                     aria-label={`Вес для ${row.exerciseName}`}
                     value={row.weightStr}
                     onChange={(e) =>

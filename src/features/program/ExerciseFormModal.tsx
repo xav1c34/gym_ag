@@ -1,3 +1,4 @@
+import { useMass } from '@/hooks/useMass';
 import * as React from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input, Select, Textarea } from '@/components/ui/Input';
@@ -42,6 +43,8 @@ export function ExerciseFormModal({
   initialName = '',
   onSaved
 }: ExerciseFormModalProps) {
+  const mass = useMass();
+  const increments = useAppStore(s => s.settings?.defaultWeightIncrements ?? DEFAULT_WEIGHT_INCREMENTS);
   const pushToast = useAppStore((s) => s.pushToast);
   const nameRef = React.useRef<HTMLInputElement>(null);
 
@@ -104,7 +107,7 @@ export function ExerciseFormModal({
       setUnilateral(false);
       setWeightMode('standard');
       setBaseWeight(0);
-      setStep(DEFAULT_WEIGHT_INCREMENTS.machine);
+      setStep(increments.machine);
       setMinReps(8);
       setMaxReps(12);
       setRestSeconds(DEFAULT_REST_BY_EQUIPMENT.machine);
@@ -119,7 +122,7 @@ export function ExerciseFormModal({
     setEquipment(nextEq);
     if (!editingExercise) {
       if (!stepManuallySet) {
-        setStep(DEFAULT_WEIGHT_INCREMENTS[nextEq] ?? 2.5);
+        setStep(increments[nextEq] ?? 2.5);
       }
       if (!restManuallySet) {
         setRestSeconds(DEFAULT_REST_BY_EQUIPMENT[nextEq] ?? 120);
@@ -363,14 +366,14 @@ export function ExerciseFormModal({
         {showBaseWeightField && (
           <div>
             <label htmlFor="ex-form-basew" className="mb-1 block text-xs text-[var(--text-secondary)]">
-              Вес пустой платформы / каретки (кг)
+              Вес пустой платформы / каретки ({mass.unit})
             </label>
             <NumericInput
               id="ex-form-basew"
-              value={baseWeight}
+              value={mass.display(baseWeight)}
               min={0}
-              max={500}
-              onCommit={setBaseWeight}
+              max={mass.display(500)}
+              onCommit={v => setBaseWeight(mass.kg(v))}
             />
           </div>
         )}
@@ -379,17 +382,17 @@ export function ExerciseFormModal({
         <div className="grid grid-cols-4 gap-2">
           <div>
             <label htmlFor="ex-form-step" className="mb-1 block text-[11px] text-[var(--text-secondary)]">
-              Шаг (кг)
+              Шаг ({mass.unit})
             </label>
             <NumericInput
               id="ex-form-step"
-              value={step}
-              min={0.25}
-              max={50}
-              fallbackValue={2.5}
+              value={mass.display(step)}
+              min={mass.display(0.25)}
+              max={mass.display(50)}
+              fallbackValue={mass.display(2.5)}
               onCommit={(val) => {
                 setStepManuallySet(true);
-                setStep(val);
+                setStep(mass.kg(val));
               }}
             />
           </div>

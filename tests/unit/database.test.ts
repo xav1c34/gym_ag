@@ -1,7 +1,12 @@
+import { changeTrash, elapsedSeconds, inspectDatabase, recordAction, toggleWorkoutPause, undoAction } from '@/db/workoutSafety';
+import { massUnits } from '@/hooks/useMass';
+import { evaluateDoubleProgression } from '@/utils/progression';
+import { restAfterSet, orderSets, reorder } from '@/utils/workout';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SEED_EXERCISES } from '@/data/exercises';
 import { GymTrackDatabase } from '@/db/database';
 import {
+  saveEditedSessionAndSets, cancelWorkoutSession, deleteWorkoutSession, getSessionSets, replaceExerciseInSession, updateSessionLegPressOrVariantSetup,
   addExerciseToActiveSession,
   applyProgramPreset,
   completeWorkoutSession,
@@ -371,4 +376,177 @@ it('does not hide an ongoing workout when merging another active session', async
   copy.workoutSessions = [{ ...active, id: 'different' }];
   await expect(importBackupPayload(copy, 'merge', local)).rejects.toThrow('незавершённая');
   expect(await local.workoutSessions.toArray()).toEqual([active]);
+});
+
+async function fixture() {
+  const store = createTestDb('safe');
+  await ensureDatabaseSeeded(store);
+  const a = (await store.exercises.where('seedKey').equals('leg-press').first())!;
+  const b = (await store.exercises.where('seedKey').equals('incline-smith-press-30').first())!;
+  const session = await startAdHocWorkoutSession(store);
+  await addExerciseToActiveSession(session.id, a, store);
+  const active = (await store.workoutSessions.get(session.id))!;
+  const ex = active.templateSnapshot.exercises[0]!;
+  const sets = orderSets(await getSessionSets(session.id, store));
+  const first = sets[0]!;
+  await updateExerciseSet(first.id, {weight:100, reps:12, rir:2, completed:true}, store);
+  return {store, active, ex, first, sets, b, id:session.id};
+}
+
+it('splits only pending work during replacement and can restore the exact original rows', async () => {
+  const {store, ex, b, id, first} = await fixture();
+  const entry = await recordAction(id, 'swap', () => replaceExerciseInSession({
+    sessionId:id, sessionExerciseId:ex.id, newExercise:b
+  },store), store);
+  const next = entry.after.session.templateSnapshot.exercises;
+  expect(next).toHaveLength(2);
+  expect(next[1]?.targetSets).toBe(2);
+  expect(entry.after.sets.filter(s => s.exerciseId === b.id)).toHaveLength(2);
+  expect(entry.after.sets.find(s => s.id === first.id)).toEqual(entry.before.sets.find(s => s.id === first.id));
+  expect((await inspectDatabase(store)).problems).toEqual([]);
+  await undoAction(entry,store);
+  expect(await getSessionSets(id,store)).toEqual(entry.before.sets);
+  expect(await store.workoutSessions.get(id)).toEqual(entry.before.session);
+});
+
+it('guards undo against edits in another tab and preserves subsequent data', async () => {
+  const {store,id,first} = await fixture();
+  const entry = await recordAction(id,'edit',() => updateExerciseSet(first.id,{weight:110},store),store);
+  await updateExerciseSet(first.id,{weight:115},store);
+  await expect(undoAction(entry,store)).rejects.toThrow('изменились');
+  expect((await store.exerciseSets.get(first.id))!.weight).toBe(115);
+});
+
+it('preserves completed leg press setups while converting pending plates to total and back', async () => {
+  const {store,ex,id,sets,first} = await fixture();
+  const original = await store.exerciseSets.get(first.id);
+  const next = sets[1]!;
+  await updateExerciseSet(next.id,{weight:100,equipmentBaseWeight:40},store);
+  const params = {sessionId:id,sessionExerciseId:ex.id,equipmentBaseWeight:40,
+    equipmentVariantId:'second',equipmentVariantName:'Different'};
+  await updateSessionLegPressOrVariantSetup({...params,weightMode:'total_with_platform'},store);
+  expect(await store.exerciseSets.get(first.id)).toEqual(original);
+  expect((await store.exerciseSets.get(next.id))!.weight).toBe(140);
+  await updateSessionLegPressOrVariantSetup({...params,weightMode:'plates_only'},store);
+  expect((await store.exerciseSets.get(next.id))!.weight).toBe(100);
+});
+
+it('restores a trashed active session after a backup roundtrip and refuses competing active sessions', async () => {
+  const {store,id} = await fixture();
+  const original = await getSessionSets(id,store);
+  await cancelWorkoutSession(id,store);
+  const payload = validateBackupJson(JSON.stringify(await exportBackupPayload(store))).payload!;
+  const other = createTestDb('restore');
+  await importBackupPayload(payload,'replace',other);
+  const second = await startAdHocWorkoutSession(other);
+  await expect(changeTrash(id,'restore',other)).rejects.toThrow();
+  await cancelWorkoutSession(second.id,other);
+  expect((await changeTrash(id,'restore',other))?.status).toBe('active');
+  await expect(changeTrash(id,'purge',other)).rejects.toThrow();
+  expect(await getSessionSets(id,other)).toEqual(original);
+});
+
+it('restores completed history and only purges explicitly trashed workouts', async () => {
+  const {store,id} = await fixture();
+  const done = await completeWorkoutSession(id,{notes:'kept',subjectiveRating:4,discardIncompleteSets:false},store);
+  const sets = await getSessionSets(id,store);
+  await deleteWorkoutSession(id,store);
+  expect(await store.workoutSessions.where('status').equals('completed').count()).toBe(0);
+  expect(await changeTrash(id,'restore',store)).toEqual(done);
+  expect(await getSessionSets(id,store)).toEqual(sets);
+  await deleteWorkoutSession(id,store);
+  await changeTrash(id,'purge',store);
+  expect(await getSessionSets(id,store)).toHaveLength(0);
+});
+
+it('checks broken links without mutating them',async () => {
+  const {store,first} = await fixture();
+  await updateExerciseSet(first.id,{workoutSessionId:'missing'},store);
+  const original = await store.exerciseSets.toArray();
+  expect((await inspectDatabase(store)).problems.join()).toContain(first.id);
+  expect(await store.exerciseSets.toArray()).toEqual(original);
+});
+
+it('pauses elapsed workout time, queue reminders and rest across serialization',async () => {
+  const {active,ex} = await fixture();
+  const now = Date.parse(active.startedAt) + 60000;
+  ex.deferred = true;
+  ex.remindAtMs = now+10000;
+  active.activeTimer = {sessionExerciseId:ex.id, exerciseName:'test', targetSeconds:90,
+    startedAtMs:now-60000,endsAtMs:now+30000,pausedRemainingMs:null};
+  toggleWorkoutPause(active,now);
+  const restored = structuredClone(active);
+  expect(elapsedSeconds(restored,now+300000)).toBe(60);
+  expect(restored.activeTimer?.pausedRemainingMs).toBe(30000);
+  toggleWorkoutPause(restored,now+300000);
+  expect(elapsedSeconds(restored,now+315000)).toBe(75);
+  expect(restored.activeTimer?.endsAtMs).toBe(now+330000);
+  expect(restored.templateSnapshot.exercises[0]!.remindAtMs).toBe(now+310000);
+  expect(() => reorder(restored,[])).toThrow();
+});
+
+it('respects paired side rest, short switches and warmup ordering',async () => {
+  const {first,ex} = await fixture();
+  const left = {...first,side:'left' as const};
+  const right = {...first,side:'right' as const};
+  const pair = {...ex,unilateral:true};
+  expect(restAfterSet(left,pair,[left,right],'pair')).toBe(0);
+  expect(restAfterSet(left,pair,[left,right],'short')).toBe(15);
+  expect(restAfterSet(left,pair,[left,right],'each')).toBe(ex.restSeconds);
+  expect(restAfterSet(right,pair,[{...left,completed:true},right],'pair')).toBe(ex.restSeconds);
+  expect(orderSets([left,right,{...left,setNumber:5,setType:'warmup'}])[0]?.setType).toBe('warmup');
+});
+
+it('requires a full comparable plan, both sides and target reserve before increasing',async () => {
+  const {first} = await fixture();
+  const sets = [1,2,3].map(setNumber=>({...first, setNumber,weight:60,reps:10,completed:true,rir:2}));
+  const input = {targetRepRange:{min:8,max:10}, plannedSets:3, targetRir:2,
+    lastSessionWorkingSets:sets, weightIncrement:0.25, equipment:'smith' as const,weightMode:'standard' as const};
+  expect(evaluateDoubleProgression({...input,lastSessionWorkingSets:sets.slice(0,1)}).status).toBe('hold');
+  expect(evaluateDoubleProgression({...input,targetRir:3}).status).toBe('hold');
+  expect(evaluateDoubleProgression(input).recommendedWeight).toBe(60.25);
+  const sides = sets.flatMap(s=>[{...s,side:'left' as const},{...s,side:'right' as const}]);
+  expect(evaluateDoubleProgression({...input,unilateral:true,lastSessionWorkingSets:sides.slice(1)}).status).toBe('hold');
+  expect(evaluateDoubleProgression({...input,unilateral:true,lastSessionWorkingSets:sides}).status).toBe('increase');
+});
+
+it('converts only the presentation of weights and roundtrips unchanged imperial drafts', () => {
+  const lb = massUnits(true);
+  expect(lb.display(100)).toBe(220.46);
+  expect(lb.parse('220,46',100)).toBe(100);
+  expect(lb.kg(100)).toBeCloseTo(45.359237,6);
+  expect(massUnits(false).display(100)).toBe(100);
+});
+
+it('does not drop sets when an old history editor saves a partial or stale draft',async () => {
+  const {store,id,first} = await fixture();
+  const session = await completeWorkoutSession(id,{notes:'kept',subjectiveRating:4,discardIncompleteSets:false},store);
+  const old = await getSessionSets(id,store);
+  await expect(saveEditedSessionAndSets(session,old.slice(1),store)).rejects.toThrow();
+  await updateExerciseSet(first.id,{weight:130},store);
+  await expect(saveEditedSessionAndSets(session,old,store,old)).rejects.toThrow();
+  const latest = await getSessionSets(id,store);
+  expect(latest).toHaveLength(old.length);
+  expect(latest.find(s=>s.id===first.id)?.weight).toBe(130);
+  await saveEditedSessionAndSets({...session,notes:'updated'},latest,store,latest);
+  expect((await store.workoutSessions.get(id))?.notes).toBe('updated');
+});
+
+it('preserves active state after changing the workout order, deferring and validating a backup',async () => {
+  const {store,active,b,ex,id} = await fixture();
+  await addExerciseToActiveSession(id,b,store);
+  const entry = await recordAction(id,'order', async s => {
+    reorder(s,s.templateSnapshot.exercises.map(e=>e.id).reverse());
+    const last = s.templateSnapshot.exercises.at(-1)!;
+    last.deferred=true;
+    last.remindAtMs=Date.now()+600000;
+    toggleWorkoutPause(s);
+    await store.workoutSessions.put(s);
+  },store);
+  const copy = validateBackupJson(JSON.stringify(await exportBackupPayload(store))).payload!;
+  const restored = copy.workoutSessions.find(s => s.id === active.id)!;
+  expect(restored.pausedAtMs).toBe(entry.after.session.pausedAtMs);
+  expect(restored.templateSnapshot.exercises.at(-1)).toMatchObject({id:ex.id,deferred:true,order:1});
+  expect(restored.templateSnapshot.exercises.at(-1)?.remindAtMs).toBeGreaterThan(0);
+  expect(copy.exerciseSets).toEqual(entry.before.sets);
 });

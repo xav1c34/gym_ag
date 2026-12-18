@@ -148,7 +148,10 @@ export interface SessionExerciseSnapshot {
   targetRir: number | null;
   equipmentVariantId: string;
   equipmentVariantName: string;
+  variantNames?: Record<string, string>;
   legPressMeta?: LegPressSetupMeta;
+  deferred?: boolean;
+  remindAtMs?: number;
   skipped: boolean;
   notes: string;
 }
@@ -175,6 +178,10 @@ export interface WorkoutSession {
   templateSnapshot: WorkoutTemplateSnapshot;
   startedAt: string;
   completedAt: string | null;
+  deletedAt?: string;
+  pausedAtMs?: number;
+  pausedMs?: number;
+  resumeRest?: boolean;
   status: SessionStatus;
   durationSeconds: number;
   notes: string;
@@ -236,6 +243,7 @@ export interface AppSettings {
   workoutSchedule: number[];
   defaultRestTime: number;
   defaultTargetRir: number | null;
+  sideRest?: 'pair' | 'each' | 'short';
   autoStartTimer: boolean;
   soundEnabled: boolean;
   legPressBaseWeight: number;

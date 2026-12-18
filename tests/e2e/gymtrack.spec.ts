@@ -664,6 +664,7 @@ test('keeps the timer visible, clears a set in place and preserves reordered exe
   await expect(weights.nth(1)).toHaveAttribute('aria-label', firstLabel!);
   await expect(timer).toBeVisible();
   await menu.click();
+  await dialog.getByRole('button', { name: 'Переставить нажатием' }).click();
   const rows = dialog.getByRole('listitem');
   await rows.first().getByRole('button').first().click();
   await rows.nth(1).getByRole('button').first().click();

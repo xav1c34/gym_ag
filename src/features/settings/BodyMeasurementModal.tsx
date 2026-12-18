@@ -1,3 +1,4 @@
+import { useMass } from '@/hooks/useMass';
 import * as React from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input, Textarea } from '@/components/ui/Input';
@@ -14,6 +15,7 @@ interface BodyMeasurementModalProps {
 }
 
 export function BodyMeasurementModal({ open, onClose }: BodyMeasurementModalProps) {
+  const mass = useMass();
   const pushToast = useAppStore((s) => s.pushToast);
   const refreshSettingsAndActive = useAppStore((s) => s.refreshSettingsAndActive);
 
@@ -35,11 +37,11 @@ export function BodyMeasurementModal({ open, onClose }: BodyMeasurementModalProp
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsedWeight = weightStr.trim() ? parseLocalizedNumber(weightStr) : null;
+    const parsedWeight = weightStr.trim() ? mass.parse(weightStr) : null;
     const parsedSleep = sleepStr.trim() ? parseLocalizedNumber(sleepStr) : null;
 
     if (weightStr.trim() && (parsedWeight === null || parsedWeight < 20 || parsedWeight > 400)) {
-      setError('Укажите корректную массу тела от 20 до 400 кг.');
+      setError(`Укажите массу тела от ${mass.display(20)} до ${mass.label(400)}.`);
       return;
     }
     if (sleepStr.trim() && (parsedSleep === null || parsedSleep < 0 || parsedSleep > 24)) {
@@ -101,7 +103,7 @@ export function BodyMeasurementModal({ open, onClose }: BodyMeasurementModalProp
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="bm-weight" className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
-              Масса тела (кг)
+              Масса тела ({mass.unit})
             </label>
             <Input
               id="bm-weight"

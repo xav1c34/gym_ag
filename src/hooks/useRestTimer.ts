@@ -1,6 +1,4 @@
 import * as React from 'react';
-import { db } from '@/db/database';
-import { saveSessionTimer } from '@/db/repositories';
 import { useAppStore } from '@/stores/appStore';
 import type { ActiveTimerState, WorkoutSession } from '@/types';
 import { playTimerCompleteSignal, primeTimerAudio } from '@/utils/sound';
@@ -16,9 +14,9 @@ export function computeTimerRemainingSeconds(timer: ActiveTimerState | null, now
   return 0;
 }
 
-export function useRestTimer(session: WorkoutSession | null) {
+export function useRestTimer(session: WorkoutSession | null,
+  save: (timer: ActiveTimerState | null) => Promise<unknown>) {
   const settings = useAppStore((s) => s.settings);
-  const setActiveSession = useAppStore((s) => s.setActiveSession);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const timer = session?.activeTimer ?? null;
@@ -30,11 +28,9 @@ export function useRestTimer(session: WorkoutSession | null) {
   const persistTimer = React.useCallback(
     async (nextTimer: ActiveTimerState | null) => {
       if (!session) return;
-      const updatedSession: WorkoutSession = { ...session, activeTimer: nextTimer };
-      setActiveSession(updatedSession);
-      await saveSessionTimer(session.id, nextTimer, db);
+      await save(nextTimer);
     },
-    [session, setActiveSession]
+    [session, save]
   );
 
   React.useEffect(() => {

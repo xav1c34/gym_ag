@@ -1,3 +1,4 @@
+import { useMass } from '@/hooks/useMass';
 import * as React from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -6,7 +7,7 @@ import { db } from '@/db/database';
 import { updateSettings } from '@/db/repositories';
 import { useAppStore } from '@/stores/appStore';
 import type { WeightMode } from '@/types';
-import { formatNumber, parseLocalizedNumber } from '@/utils/validation';
+import { parseLocalizedNumber } from '@/utils/validation';
 import { getLegPressBreakdown } from '@/utils/weight';
 
 interface LegPressBaselineModalProps {
@@ -24,6 +25,7 @@ export function LegPressBaselineModal({
   onClose,
   legPressExerciseId
 }: LegPressBaselineModalProps) {
+  const mass = useMass();
   const settings = useAppStore((s) => s.settings);
   const setSettings = useAppStore((s) => s.setSettings);
   const pushToast = useAppStore((s) => s.pushToast);
@@ -38,10 +40,10 @@ export function LegPressBaselineModal({
 
   const [weightMode, setWeightMode] = React.useState<WeightMode | ''>('');
   const [platformWeightStr, setPlatformWeightStr] = React.useState(
-    String(settings?.legPressBaseWeight ?? 0)
+    String(mass.display(settings?.legPressBaseWeight ?? 0))
   );
   const [weightStr, setWeightStr] = React.useState(
-    existingBaseline ? String(existingBaseline.weight) : ''
+    existingBaseline ? String(mass.display(existingBaseline.weight)) : ''
   );
   const [repsStr, setRepsStr] = React.useState(
     existingBaseline ? String(existingBaseline.reps) : '12'
@@ -50,16 +52,16 @@ export function LegPressBaselineModal({
 
   React.useEffect(() => {
     if (open && settings) {
-      setPlatformWeightStr(String(settings.legPressBaseWeight ?? 0));
+      setPlatformWeightStr(String(mass.display(settings.legPressBaseWeight ?? 0)));
       setWeightMode(existingBaseline?.weightMode ?? '');
-      setWeightStr(existingBaseline ? String(existingBaseline.weight) : '');
+      setWeightStr(existingBaseline ? String(mass.display(existingBaseline.weight)) : '');
       setRepsStr(existingBaseline ? String(existingBaseline.reps) : '12');
       setError(null);
     }
   }, [open, settings, existingBaseline]);
 
-  const parsedPlatform = parseLocalizedNumber(platformWeightStr) ?? 0;
-  const parsedWeight = parseLocalizedNumber(weightStr);
+  const parsedPlatform = mass.parse(platformWeightStr,settings?.legPressBaseWeight) ?? -1;
+  const parsedWeight = mass.parse(weightStr, existingBaseline?.weight);
   const parsedReps = parseLocalizedNumber(repsStr);
 
   const preview =
@@ -76,11 +78,11 @@ export function LegPressBaselineModal({
       return;
     }
     if (parsedPlatform < 0 || parsedPlatform > 300) {
-      setError('Вес платформы должен быть от 0 до 300 кг.');
+      setError(`Вес платформы должен быть от 0 до ${mass.label(300)}.`);
       return;
     }
     if (parsedWeight === null || parsedWeight <= 0) {
-      setError('Введите рабочий вес больше 0 кг.');
+      setError('Введите положительный рабочий вес.');
       return;
     }
     if (parsedReps === null || !Number.isInteger(parsedReps) || parsedReps < 1) {
@@ -164,7 +166,7 @@ export function LegPressBaselineModal({
               <div>
                 <span className="font-medium text-[var(--text-primary)]">Только вес блинов</span>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Платформа ({formatNumber(parsedPlatform)} кг) прибавляется автоматически в суммарную нагрузку.
+                  Платформа ({mass.label(parsedPlatform)}) прибавляется автоматически в суммарную нагрузку.
                 </p>
               </div>
             </label>
@@ -189,7 +191,7 @@ export function LegPressBaselineModal({
               <div>
                 <span className="font-medium text-[var(--text-primary)]">Суммарный вес (блины + платформа)</span>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Вы вводите общую массу, вес блинов рассчитывается за вычетом {formatNumber(parsedPlatform)} кг.
+                  Вы вводите общую массу, вес блинов рассчитывается за вычетом {mass.label(parsedPlatform)}.
                 </p>
               </div>
             </label>
@@ -199,7 +201,7 @@ export function LegPressBaselineModal({
         <div className="grid grid-cols-3 gap-2">
           <div>
             <label htmlFor="lp-plat" className="mb-1 block text-xs text-[var(--text-secondary)]">
-              Платформа (кг)
+              Платформа ({mass.unit})
             </label>
             <Input
               id="lp-plat"
@@ -211,7 +213,7 @@ export function LegPressBaselineModal({
           </div>
           <div>
             <label htmlFor="lp-weight" className="mb-1 block text-xs text-[var(--text-secondary)]">
-              Вес (кг)
+              Вес ({mass.unit})
             </label>
             <Input
               id="lp-weight"
@@ -249,9 +251,9 @@ export function LegPressBaselineModal({
               Итоговый расчёт нагрузки:
             </p>
             <p className="mt-1 tabular-nums text-[var(--text-secondary)]">
-              Блины: <strong className="text-[var(--text-primary)]">{formatNumber(preview.platesKg)} кг</strong> · Платформа:{' '}
-              <strong className="text-[var(--text-primary)]">{formatNumber(preview.platformKg)} кг</strong> · Суммарно:{' '}
-              <strong className="text-[var(--accent-text)]">{formatNumber(preview.totalKg)} кг</strong>
+              Блины: <strong className="text-[var(--text-primary)]">{mass.label(preview.platesKg)}</strong> · Платформа:{' '}
+              <strong className="text-[var(--text-primary)]">{mass.label(preview.platformKg)}</strong> · Суммарно:{' '}
+              <strong className="text-[var(--accent-text)]">{mass.label(preview.totalKg)}</strong>
             </p>
           </div>
         )}

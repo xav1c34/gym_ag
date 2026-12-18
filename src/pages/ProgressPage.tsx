@@ -1,3 +1,4 @@
+import { useMass } from '@/hooks/useMass';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
@@ -57,6 +58,7 @@ const METRIC_LABELS: Array<{ key: ExerciseMetric; label: string; unit: string }>
 ];
 
 export function ProgressPage() {
+  const mass = useMass();
   const hasAiEnabled = useAppStore((s) => s.hasAiEnabled);
   const [tab, setTab] = React.useState<ProgressTab>('overview');
   const [selectedExerciseId, setSelectedExerciseId] = React.useState<string>('');
@@ -81,7 +83,9 @@ export function ProgressPage() {
     [],
     []
   );
-  const allSets = useLiveQuery(() => db.exerciseSets.toArray(), [], []);
+  const allSets = useLiveQuery(() => allSessions.length
+    ? db.exerciseSets.where('workoutSessionId').anyOf(allSessions.map(session => session.id)).toArray()
+    : [], [allSessions], []);
   const measurements = useLiveQuery(
     async () => (await db.bodyMeasurements.toArray()).toSorted((a, b) => b.date.localeCompare(a.date)),
     [],
@@ -295,9 +299,9 @@ export function ProgressPage() {
                 <LazyTrendChart
                   data={general.volumeTrend.map((v) => ({
                     label: v.label,
-                    value: v.tonnageKg
+                    value: mass.display(v.tonnageKg)
                   }))}
-                  unit="кг"
+                  unit={mass.unit}
                   primaryLabel="Суммарный тоннаж"
                 />
               </React.Suspense>
@@ -397,7 +401,7 @@ export function ProgressPage() {
                     <option value="">Максимальный вес дня</option>
                     {availableWeightsForExercise.map((w) => (
                       <option key={w} value={String(w)}>
-                        {formatNumber(w)} кг
+                        {mass.label(w)}
                       </option>
                     ))}
                   </Select>
@@ -448,10 +452,10 @@ export function ProgressPage() {
                   <LazyTrendChart
                     data={exerciseSeries.map((pt) => ({
                       label: pt.label,
-                      value: pt[selectedMetric],
+                      value: metricMeta.unit === 'кг' ? mass.display(pt[selectedMetric]) : pt[selectedMetric],
                       meta: pt
                     }))}
-                    unit={metricMeta.unit}
+                    unit={metricMeta.unit === 'кг' ? mass.unit : metricMeta.unit}
                     primaryLabel={metricMeta.label}
                     onPointSelect={(point) => setInspectedPoint(point.meta as ExerciseProgressPoint)}
                   />
@@ -463,7 +467,7 @@ export function ProgressPage() {
                       {inspectedPoint.fullDate}
                     </p>
                     <p className="mt-1 text-[var(--text-secondary)] tabular-nums">
-                      Вес: <strong className="text-[var(--text-primary)]">{formatNumber(inspectedPoint.maxWeight)} кг</strong> · Повторения:{' '}
+                      Вес: <strong className="text-[var(--text-primary)]">{mass.label(inspectedPoint.maxWeight)}</strong> · Повторения:{' '}
                       <strong className="text-[var(--text-primary)]">{inspectedPoint.topSetReps}</strong> · RIR:{' '}
                       <strong className="text-[var(--text-primary)]">
                         {inspectedPoint.topSetRir ?? 'не указан'}
@@ -496,10 +500,10 @@ export function ProgressPage() {
                         {exerciseSeries.toReversed().map((pt) => (
                           <tr key={pt.sessionId} className="border-b border-[var(--border-subtle)]/40">
                             <td className="py-1.5 pr-2">{pt.label}</td>
-                            <td className="py-1.5 pr-2">{formatNumber(pt.maxWeight)} кг</td>
+                            <td className="py-1.5 pr-2">{mass.label(pt.maxWeight)}</td>
                             <td className="py-1.5 pr-2">{pt.topSetReps}</td>
                             <td className="py-1.5 pr-2">{pt.topSetRir ?? '—'}</td>
-                            <td className="py-1.5">{formatNumber(pt.bestE1rm)} кг</td>
+                            <td className="py-1.5">{mass.label(pt.bestE1rm)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -525,19 +529,19 @@ export function ProgressPage() {
                     <div className="rounded-xl bg-[var(--bg-secondary)] p-2.5">
                       <span className="block text-[11px] text-[var(--text-secondary)]">Макс. вес</span>
                       <strong>
-                        {rec.maxWeight ? `${formatNumber(rec.maxWeight.weight)} × ${rec.maxWeight.reps}` : '—'}
+                        {rec.maxWeight ? `${mass.label(rec.maxWeight.weight)} × ${rec.maxWeight.reps}` : '—'}
                       </strong>
                     </div>
                     <div className="rounded-xl bg-[var(--bg-secondary)] p-2.5">
                       <span className="block text-[11px] text-[var(--text-secondary)]">Лучший 1ПМ</span>
                       <strong>
-                        {rec.bestE1rm ? `${formatNumber(rec.bestE1rm.e1rm)} кг` : '—'}
+                        {rec.bestE1rm ? `${mass.label(rec.bestE1rm.e1rm)}` : '—'}
                       </strong>
                     </div>
                     <div className="rounded-xl bg-[var(--bg-secondary)] p-2.5">
                       <span className="block text-[11px] text-[var(--text-secondary)]">Макс. тоннаж</span>
                       <strong>
-                        {rec.maxSessionTonnage ? `${formatNumber(rec.maxSessionTonnage.tonnage, 0)} кг` : '—'}
+                        {rec.maxSessionTonnage ? `${mass.label(rec.maxSessionTonnage.tonnage, 0)}` : '—'}
                       </strong>
                     </div>
                   </div>
@@ -689,10 +693,10 @@ export function ProgressPage() {
                 <LazyTrendChart
                   data={weightSeries.map((pt) => ({
                     label: pt.label,
-                    value: pt.weightKg,
-                    secondaryValue: pt.rolling7Avg
+                    value: mass.display(pt.weightKg),
+                    secondaryValue: pt.rolling7Avg == null ? null : mass.display(pt.rolling7Avg)
                   }))}
-                  unit="кг"
+                  unit={mass.unit}
                   primaryLabel="Масса тела"
                   secondaryLabel={
                     weightSeries.some((p) => p.rolling7Avg !== null)
@@ -720,7 +724,7 @@ export function ProgressPage() {
                     <div className="min-w-0">
                       <p className="font-semibold text-[var(--text-primary)]">
                         {formatRussianDate(m.date, 'd MMM yyyy')}
-                        {m.bodyWeight !== null && ` · ${formatNumber(m.bodyWeight)} кг`}
+                        {m.bodyWeight !== null && ` · ${mass.label(m.bodyWeight)}`}
                       </p>
                       <p className="mt-0.5 text-[var(--text-secondary)] tabular-nums">
                         {m.sleepHours !== null && `Сон: ${formatNumber(m.sleepHours)} ч · `}

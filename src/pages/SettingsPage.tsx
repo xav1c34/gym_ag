@@ -1,3 +1,5 @@
+import { useMass } from '@/hooks/useMass';
+import { IntegrityCheck } from '@/features/workout/Recovery';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
@@ -39,7 +41,7 @@ import type {
   ThemePreference
 } from '@/types';
 import { formatRussianDate, getLocalDateKey } from '@/utils/date';
-import { formatNumber, parseLocalizedNumber } from '@/utils/validation';
+import { parseLocalizedNumber } from '@/utils/validation';
 
 function downloadTextFile(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
@@ -54,6 +56,7 @@ function downloadTextFile(filename: string, content: string, mimeType: string): 
 }
 
 export function SettingsPage() {
+  const mass = useMass();
   const settings = useAppStore((s) => s.settings);
   const activeSession = useAppStore((s) => s.activeSession);
   const storagePersistence = useAppStore((s) => s.storagePersistence);
@@ -101,7 +104,7 @@ export function SettingsPage() {
     if (!settings) return;
     setAgeStr(settings.userProfile.age !== null ? String(settings.userProfile.age) : '');
     setHeightStr(settings.userProfile.heightCm !== null ? String(settings.userProfile.heightCm) : '');
-    setWeightStr(settings.userProfile.weightKg !== null ? String(settings.userProfile.weightKg) : '');
+    setWeightStr(settings.userProfile.weightKg !== null ? String(mass.display(settings.userProfile.weightKg)) : '');
     setExpStr(
       settings.userProfile.experienceMonths !== null
         ? String(settings.userProfile.experienceMonths)
@@ -112,7 +115,7 @@ export function SettingsPage() {
     setAnthropometryNotes(settings.userProfile.anthropometryNotes);
     setWeeklyGoalStr(String(settings.weeklyWorkoutGoal));
     setDefaultRestStr(String(settings.defaultRestTime));
-    setLegPressPlatformStr(String(settings.legPressBaseWeight));
+    setLegPressPlatformStr(String(mass.display(settings.legPressBaseWeight)));
   }, [settings]);
 
   if (!settings) {
@@ -123,7 +126,7 @@ export function SettingsPage() {
     e.preventDefault();
     const age = ageStr.trim() ? Math.round(parseLocalizedNumber(ageStr) ?? 0) : null;
     const heightCm = heightStr.trim() ? parseLocalizedNumber(heightStr) : null;
-    const weightKg = weightStr.trim() ? parseLocalizedNumber(weightStr) : null;
+    const weightKg = weightStr.trim() ? mass.parse(weightStr, settings.userProfile.weightKg ?? undefined) : null;
     const experienceMonths = expStr.trim() ? Math.round(parseLocalizedNumber(expStr) ?? 0) : null;
 
     if (age !== null && (age < 10 || age > 120)) {
@@ -135,7 +138,7 @@ export function SettingsPage() {
       return;
     }
     if (weightKg !== null && (weightKg < 20 || weightKg > 400)) {
-      pushToast({ title: 'Проверьте массу тела (20–400 кг)', tone: 'error' });
+      pushToast({ title: `Проверьте массу тела (${mass.display(20)}–${mass.label(400)})`, tone: 'error' });
       return;
     }
 
@@ -241,7 +244,7 @@ export function SettingsPage() {
             </div>
             <div>
               <label htmlFor="prof-weight" className="mb-1 block text-xs text-[var(--text-secondary)]">
-                Вес (кг)
+                Вес ({mass.unit})
               </label>
               <Input
                 id="prof-weight"
@@ -401,6 +404,16 @@ export function SettingsPage() {
           </div>
         </div>
 
+        <label className="block text-sm">Отдых в односторонних упражнениях
+          <Select value={settings.sideRest ?? 'pair'} onChange={async e => {
+            const sideRest = e.target.value as 'pair' | 'each' | 'short';
+            setSettings(await updateSettings({ sideRest }, db));
+          }}>
+            <option value="pair">После обеих сторон</option>
+            <option value="each">После каждой стороны</option>
+            <option value="short">15 секунд на смену стороны</option>
+          </Select>
+        </label>
         <div>
           <span className="mb-1.5 block text-xs text-[var(--text-secondary)]">
             Расписание тренировок
@@ -458,27 +471,28 @@ export function SettingsPage() {
         {/* Weight step increments */}
         <div>
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Шаг увеличения веса (кг)
+            Шаг увеличения веса ({mass.unit})
           </h2>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {(['smith', 'barbell', 'leg_press', 'cable', 'dumbbell', 'hammer'] as EquipmentType[]).map(
+            {(['smith', 'barbell', 'leg_press', 'cable', 'dumbbell', 'hammer', 'machine', 'bodyweight', 'other'] as EquipmentType[]).map(
               (eq) => (
                 <div key={eq} className="rounded-xl bg-[var(--bg-secondary)] p-2">
-                  <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
+                  <label htmlFor={'step-' + eq} className="mb-1 block text-[11px] text-[var(--text-secondary)]">
                     {EQUIPMENT_LABELS[eq]}
                   </label>
                   <NumericInput
-                    value={settings.defaultWeightIncrements[eq] ?? 2.5}
-                    min={0.25}
-                    max={50}
-                    fallbackValue={2.5}
+                    id={'step-' + eq}
+                    value={mass.display(settings.defaultWeightIncrements[eq] ?? 2.5)}
+                    min={mass.display(0.25)}
+                    max={mass.display(50)}
+                    fallbackValue={mass.display(2.5)}
                     onCommit={async (val) => {
                       setSettings(
                         await updateSettings(
                           {
                             defaultWeightIncrements: {
                               ...settings.defaultWeightIncrements,
-                              [eq]: val
+                              [eq]: Math.max(0.25, mass.kg(val))
                             }
                           },
                           db
@@ -497,7 +511,7 @@ export function SettingsPage() {
           <div className="flex items-end gap-2">
             <div className="flex-1">
               <label htmlFor="set-lp-base" className="mb-1 block text-xs text-[var(--text-secondary)]">
-                Вес пустой платформы жима ногами по умолч. (кг)
+                Вес пустой платформы жима ногами по умолч. ({mass.unit})
               </label>
               <Input
                 id="set-lp-base"
@@ -510,7 +524,8 @@ export function SettingsPage() {
             <Button
               variant="secondary"
               onClick={async () => {
-                const v = Math.max(0, parseLocalizedNumber(legPressPlatformStr) ?? 0);
+                const v = mass.parse(legPressPlatformStr, settings.legPressBaseWeight);
+                if (v == null || v < 0 || v > 300) return window.alert('Проверьте вес платформы');
                 const nextVariants = settings.equipmentVariants.map((item) =>
                   item.id === 'leg-press-standard' ? { ...item, baseWeight: v } : item
                 );
@@ -537,7 +552,7 @@ export function SettingsPage() {
                 className="flex items-center justify-between rounded-xl bg-[var(--bg-secondary)] px-3 py-2 text-xs"
               >
                 <span>{v.name}</span>
-                <strong className="tabular-nums">{formatNumber(v.baseWeight)} кг</strong>
+                <strong className="tabular-nums">{mass.label(v.baseWeight)}</strong>
               </div>
             ))}
             <div className="flex flex-wrap gap-2 pt-1">
@@ -559,7 +574,8 @@ export function SettingsPage() {
                 variant="secondary"
                 onClick={async () => {
                   if (!newVariantName.trim()) return;
-                  const base = Math.max(0, parseLocalizedNumber(newVariantPlatform) ?? 0);
+                  const base = mass.parse(newVariantPlatform);
+                  if (base == null || base < 0 || base > 300) return window.alert('Проверьте вес платформы');
                   const next = [
                     ...settings.equipmentVariants,
                     {
@@ -792,6 +808,7 @@ export function SettingsPage() {
           onChange={(e) => void handleFileChange(e)}
         />
 
+        <IntegrityCheck />
         {importError && (
           <p role="alert" className="rounded-xl bg-[var(--error-muted)] p-3 text-xs font-medium text-[var(--error)]">
             {importError}

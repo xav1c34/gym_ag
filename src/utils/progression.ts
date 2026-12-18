@@ -26,12 +26,15 @@ export interface ProgressionInput {
   lastSessionWorkingSets: ExerciseSet[];
   previousComparableSessions?: ExerciseSet[][];
   unilateral?: boolean;
+  label?: (value: number) => string;
+  plannedSets?: number;
+  targetRir?: number | null;
 }
 
 function roundToStep(value: number, step: number): number {
   if (step <= 0) return Math.round(value * 10) / 10;
   const rounded = Math.round(value / step) * step;
-  return Math.round(rounded * 100) / 100;
+  return Number(rounded.toFixed(8));
 }
 
 /**
@@ -42,6 +45,7 @@ function roundToStep(value: number, step: number): number {
  * - Never increases automatically: UI must show explicit confirmation button.
  */
 export function evaluateDoubleProgression(input: ProgressionInput): ProgressionRecommendation {
+  const label = input.label ?? (value => formatNumber(value, 2) + ' кг');
   const workingSets = input.lastSessionWorkingSets.filter(
     (s) => s.completed && s.setType === 'working'
   );
@@ -69,7 +73,7 @@ export function evaluateDoubleProgression(input: ProgressionInput): ProgressionR
       recommendedWeight: maxWeightUsed,
       targetRepRange: input.targetRepRange,
       weightMode: input.weightMode,
-      headline: `${formatNumber(maxWeightUsed)} кг — без повышения`,
+      headline: `${label(maxWeightUsed)} — без повышения`,
       reason:
         'На прошлой тренировке отмечен дискомфорт или боль. Повышение веса заблокировано: проверьте технику, амплитуду и самочувствие.',
       requiresConfirmation: false
@@ -83,7 +87,7 @@ export function evaluateDoubleProgression(input: ProgressionInput): ProgressionR
       recommendedWeight: maxWeightUsed,
       targetRepRange: input.targetRepRange,
       weightMode: input.weightMode,
-      headline: `${formatNumber(maxWeightUsed)} кг × ${minReps}–${maxReps}`,
+      headline: `${label(maxWeightUsed)} × ${minReps}–${maxReps}`,
       reason:
         'В одном из подходов техника оценена как нарушенная. Сохраните вес до стабильно чистого выполнения.',
       requiresConfirmation: false
@@ -97,9 +101,25 @@ export function evaluateDoubleProgression(input: ProgressionInput): ProgressionR
       recommendedWeight: maxWeightUsed,
       targetRepRange: input.targetRepRange,
       weightMode: input.weightMode,
-      headline: `${formatNumber(maxWeightUsed)} кг × ${minReps}–${maxReps}`,
+      headline: `${label(maxWeightUsed)} × ${minReps}–${maxReps}`,
       reason:
         'В прошлой тренировке не указан RIR. Без оценки запаса сил вес автоматически не повышается.',
+      requiresConfirmation: false
+    };
+  }
+
+  const planned = input.plannedSets ?? 0;
+  const sides = input.unilateral ? ['left', 'right'] : ['bilateral'];
+  const done = sides.map(side => new Set(workingSets.filter(s => s.side === side).map(s => s.setNumber)));
+  const pairs = [...done[0]!].filter(n => done.every(numbers => numbers.has(n))).length;
+  if (pairs < planned || new Set(workingSets.map(s => s.weight)).size > 1) {
+    return {
+      status: 'hold', currentWeight: maxWeightUsed, recommendedWeight: null,
+      targetRepRange: input.targetRepRange, weightMode: input.weightMode,
+      headline: 'Сохранить веса подходов',
+      reason: pairs < planned
+        ? `Выполнено ${pairs} из ${planned} запланированных подходов${input.unilateral ? ' на обе стороны' : ''}. Данных для повышения недостаточно.`
+        : 'Использовались разные рабочие веса. Для каждого подхода сохранён свой вес.',
       requiresConfirmation: false
     };
   }
@@ -107,13 +127,13 @@ export function evaluateDoubleProgression(input: ProgressionInput): ProgressionR
   const anyBelowMin = workingSets.some((s) => s.reps < minReps);
   if (anyBelowMin) {
     const prevSessions = input.previousComparableSessions ?? [];
-    const prevAlsoBelowMin = prevSessions.some((sessionSets) => {
+    const prevAlsoBelowMin = prevSessions.slice(0, 1).some((sessionSets) => {
       const completed = sessionSets.filter((s) => s.completed && s.setType === 'working');
       return completed.length > 0 && completed.some((s) => s.reps < minReps);
     });
 
     if (prevAlsoBelowMin || workingSets.every((s) => s.reps < minReps)) {
-      const step = Math.max(0.5, input.weightIncrement);
+      const step = Math.max(0.25, input.weightIncrement);
       const reduced = Math.max(0, roundToStep(maxWeightUsed - step, step));
       return {
         status: 'deload_check',
@@ -121,7 +141,7 @@ export function evaluateDoubleProgression(input: ProgressionInput): ProgressionR
         recommendedWeight: reduced,
         targetRepRange: input.targetRepRange,
         weightMode: input.weightMode,
-        headline: `Проверить восстановление (${formatNumber(maxWeightUsed)} → ${formatNumber(reduced)} кг)`,
+        headline: `Проверить восстановление (${label(maxWeightUsed)} → ${label(reduced)})`,
         reason: `Повторения систематически ниже нижней границы (${minReps}). Проверьте сон, отдых и при необходимости снизьте вес.`,
         requiresConfirmation: true
       };
@@ -133,17 +153,18 @@ export function evaluateDoubleProgression(input: ProgressionInput): ProgressionR
       recommendedWeight: maxWeightUsed,
       targetRepRange: input.targetRepRange,
       weightMode: input.weightMode,
-      headline: `${formatNumber(maxWeightUsed)} кг × ${minReps}–${maxReps}`,
+      headline: `${label(maxWeightUsed)} × ${minReps}–${maxReps}`,
       reason: `Часть подходов не дошла до нижней границы (${minReps} повт.). Закрепите текущий вес.`,
       requiresConfirmation: false
     };
   }
 
   const allReachedTop = workingSets.every((s) => s.reps >= maxReps);
-  const allHaveReserve = workingSets.every((s) => (s.rir ?? 0) >= 1);
+  const reserve = Math.max(1, input.targetRir ?? 1);
+  const allHaveReserve = workingSets.every((s) => (s.rir ?? 0) >= reserve);
 
   if (allReachedTop && allHaveReserve) {
-    const step = Math.max(0.5, input.weightIncrement);
+    const step = Math.max(0.25, input.weightIncrement);
     const nextWeight = roundToStep(maxWeightUsed + step, step);
     return {
       status: 'increase',
@@ -151,8 +172,8 @@ export function evaluateDoubleProgression(input: ProgressionInput): ProgressionR
       recommendedWeight: nextWeight,
       targetRepRange: input.targetRepRange,
       weightMode: input.weightMode,
-      headline: `${formatNumber(nextWeight)} кг × ${minReps}–${maxReps}`,
-      reason: `Все рабочие подходы выполнены до ${maxReps} повторений с запасом (RIR ≥ 1) и хорошей техникой. Можно прибавить ${formatNumber(step)} кг после подтверждения.`,
+      headline: `${label(nextWeight)} × ${minReps}–${maxReps}`,
+      reason: `Все рабочие подходы выполнены до ${maxReps} повторений с запасом (RIR ≥ ${reserve}) и хорошей техникой. Можно прибавить ${label(step)} после подтверждения.`,
       requiresConfirmation: true
     };
   }
@@ -164,9 +185,9 @@ export function evaluateDoubleProgression(input: ProgressionInput): ProgressionR
       recommendedWeight: maxWeightUsed,
       targetRepRange: input.targetRepRange,
       weightMode: input.weightMode,
-      headline: `${formatNumber(maxWeightUsed)} кг × ${minReps}–${maxReps}`,
+      headline: `${label(maxWeightUsed)} × ${minReps}–${maxReps}`,
       reason:
-        'Верхняя граница повторений достигнута, но с RIR 0 (на пределе). Закрепите вес с запасом 1–2 RIR перед повышением.',
+        `Верхняя граница достигнута, но не во всех подходах есть запас RIR ≥ ${reserve}.`,
       requiresConfirmation: false
     };
   }
@@ -177,7 +198,7 @@ export function evaluateDoubleProgression(input: ProgressionInput): ProgressionR
     recommendedWeight: maxWeightUsed,
     targetRepRange: input.targetRepRange,
     weightMode: input.weightMode,
-    headline: `${formatNumber(maxWeightUsed)} кг × ${minReps}–${maxReps}`,
+    headline: `${label(maxWeightUsed)} × ${minReps}–${maxReps}`,
     reason: `Продолжайте добавлять повторения до ${maxReps} во всех рабочих подходах с текущим весом.`,
     requiresConfirmation: false
   };

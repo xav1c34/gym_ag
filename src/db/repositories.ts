@@ -20,6 +20,8 @@ import {
   type WorkoutSession,
   type WorkoutTemplate
 } from '@/types';
+import { convertLegPressWeightOnModeSwitch } from '@/utils/weight';
+import { moveToTrash } from './workoutSafety';
 import { PROGRAM_PRESETS } from '@/data/program';
 import {
   createId,
@@ -365,7 +367,7 @@ export function getDefaultVariantForExercise(
       (v) => v.exerciseKey === 'leg-press' && v.isDefault
     ) ?? settings.equipmentVariants.find((v) => v.exerciseKey === 'leg-press');
     if (lpVariant) {
-      return lpVariant;
+      return { ...lpVariant, weightIncrement: settings.defaultWeightIncrements.leg_press ?? lpVariant.weightIncrement };
     }
     return {
       id: 'leg-press-standard',
@@ -383,7 +385,7 @@ export function getDefaultVariantForExercise(
     name: exercise.name,
     baseWeight: exercise.equipmentBaseWeight,
     defaultWeightMode: exercise.weightMode,
-    weightIncrement: exercise.weightIncrement,
+    weightIncrement: exercise.isCustom ? exercise.weightIncrement : settings.defaultWeightIncrements[exercise.equipment] ?? exercise.weightIncrement,
     isDefault: true
   };
 }
@@ -720,7 +722,7 @@ export async function repeatWorkoutFromSession(
       ...structuredClone(oldEx),
       id: newSessionExerciseId,
       order: idx,
-      skipped: false
+      deferred: false, remindAtMs: undefined, skipped: false
     };
     snapshots.push(snapshot);
 
@@ -780,6 +782,10 @@ export async function updateExerciseSet(
   patch: Partial<ExerciseSet>,
   targetDb: GymTrackDatabase = db
 ): Promise<void> {
+  if (patch.weight !== undefined && (!Number.isFinite(patch.weight) || patch.weight < 0 || patch.weight > 2000))
+    throw new Error('Проверьте вес');
+  if (patch.reps !== undefined && (!Number.isInteger(patch.reps) || patch.reps < 0 || patch.reps > 500))
+    throw new Error('Проверьте повторения');
   await targetDb.exerciseSets.update(setId, patch);
 }
 
@@ -797,13 +803,15 @@ export async function addSetToSessionExercise(
     .equals([params.workoutSessionId, params.sessionExercise.id])
     .toArray();
 
-  const maxSetNumber = existing.reduce((acc, s) => Math.max(acc, s.setNumber), 0);
+  const maxSetNumber = existing
+    .filter(s => (s.setType === 'warmup') === (params.setType === 'warmup'))
+    .reduce((acc, s) => Math.max(acc, s.setNumber), 0);
   const nextNum = maxSetNumber + 1;
   const sides: SetSide[] = params.sessionExercise.unilateral ? ['left', 'right'] : ['bilateral'];
 
   const added: ExerciseSet[] = sides.map((side) => {
     const prevSameSide =
-      params.copyPreviousFrom ??
+      (params.copyPreviousFrom?.side === side ? params.copyPreviousFrom : undefined) ??
       existing.filter((s) => s.side === side).toSorted((a, b) => a.setNumber - b.setNumber).at(-1) ??
       existing.toSorted((a, b) => a.setNumber - b.setNumber).at(-1);
 
@@ -869,11 +877,10 @@ export async function replaceExerciseInSession(
     sessionExerciseId: string;
     newExercise: Exercise;
     suggestedWeight?: number;
+    mode?: 'remaining' | 'append' | 'replace';
   },
   targetDb: GymTrackDatabase = db
 ): Promise<void> {
-  const session = await targetDb.workoutSessions.get(params.sessionId);
-  if (!session) return;
   const settings = await getSettings(targetDb);
   const variant = getDefaultVariantForExercise(params.newExercise, settings);
 
@@ -886,13 +893,26 @@ export async function replaceExerciseInSession(
   );
 
   await targetDb.transaction('rw', targetDb.workoutSessions, targetDb.exerciseSets, async () => {
+    const session = await targetDb.workoutSessions.get(params.sessionId);
+    if (!session || session.status !== 'active') throw new Error('Тренировка недоступна');
     const oldEx = session.templateSnapshot.exercises.find(
       (e) => e.id === params.sessionExerciseId
     );
     if (!oldEx) return;
 
+    const existing = await targetDb.exerciseSets.where('[workoutSessionId+sessionExerciseId]')
+      .equals([params.sessionId, oldEx.id]).toArray();
+    const done = existing.filter(s => s.completed);
+    const append = params.mode === 'append';
+    const split = done.length > 0 && !append && params.mode !== 'replace';
+    const pending = existing.filter(s => !s.completed);
+    const remaining = new Set(pending.filter(s => s.setType === 'working').map(s => s.setNumber)).size;
+    if (split && !remaining) throw new Error('Нет оставшихся рабочих подходов. Добавьте упражнение следом.');
     const updatedEx: SessionExerciseSnapshot = {
       ...oldEx,
+      id: append || split ? createId() : oldEx.id,
+      notes: '', skipped: false, deferred: false, remindAtMs: undefined,
+      targetSets: split ? remaining : oldEx.targetSets,
       exerciseId: params.newExercise.id,
       exerciseName: params.newExercise.name,
       primaryMuscles: [...params.newExercise.primaryMuscles],
@@ -909,9 +929,9 @@ export async function replaceExerciseInSession(
       legPressMeta: variant.legPressMeta ? { ...variant.legPressMeta } : undefined
     };
 
-    const nextExercises = session.templateSnapshot.exercises.map((e) =>
-      e.id === params.sessionExerciseId ? updatedEx : e
-    );
+    const nextExercises = session.templateSnapshot.exercises.toSorted((a,b) => a.order - b.order)
+      .flatMap(e => e.id !== oldEx.id ? [e] : append || split ? [e, updatedEx] : [updatedEx])
+      .map((e, order) => ({ ...e, order }));
 
     await targetDb.workoutSessions.update(params.sessionId, {
       templateSnapshot: {
@@ -920,10 +940,7 @@ export async function replaceExerciseInSession(
       }
     });
 
-    await targetDb.exerciseSets
-      .where('[workoutSessionId+sessionExerciseId]')
-      .equals([params.sessionId, params.sessionExerciseId])
-      .delete();
+    if (!append) await targetDb.exerciseSets.bulkDelete((split ? pending : existing).map(s => s.id));
 
     const newSets = createPreFilledSetsForExercise(
       params.sessionId,
@@ -964,6 +981,11 @@ export async function updateSessionLegPressOrVariantSetup(
             weightMode: params.weightMode,
             equipmentBaseWeight: params.equipmentBaseWeight,
             equipmentVariantId: params.equipmentVariantId,
+            variantNames: {
+              ...ex.variantNames,
+              [ex.equipmentVariantId]: ex.equipmentVariantName,
+              [params.equipmentVariantId]: params.equipmentVariantName
+            },
             equipmentVariantName: params.equipmentVariantName,
             legPressMeta: params.legPressMeta
           }
@@ -978,10 +1000,13 @@ export async function updateSessionLegPressOrVariantSetup(
     await targetDb.exerciseSets
       .where('[workoutSessionId+sessionExerciseId]')
       .equals([params.sessionId, params.sessionExerciseId])
-      .modify({
-        weightMode: params.weightMode,
-        equipmentBaseWeight: params.equipmentBaseWeight,
-        equipmentVariantId: params.equipmentVariantId
+      .filter(s => !s.completed)
+      .modify(s => {
+        s.weight = convertLegPressWeightOnModeSwitch(s.weight, s.weightMode, params.weightMode,
+          s.weightMode === 'plates_only' ? s.equipmentBaseWeight : params.equipmentBaseWeight);
+        s.weightMode = params.weightMode;
+        s.equipmentBaseWeight = params.equipmentBaseWeight;
+        s.equipmentVariantId = params.equipmentVariantId;
       });
   });
 }
@@ -1060,33 +1085,34 @@ export async function cancelWorkoutSession(
   sessionId: string,
   targetDb: GymTrackDatabase = db
 ): Promise<void> {
-  await targetDb.transaction('rw', targetDb.workoutSessions, targetDb.exerciseSets, async () => {
-    await targetDb.exerciseSets.where('workoutSessionId').equals(sessionId).delete();
-    await targetDb.workoutSessions.delete(sessionId);
-  });
+  await moveToTrash(sessionId, targetDb);
 }
 
 export async function deleteWorkoutSession(
   sessionId: string,
   targetDb: GymTrackDatabase = db
 ): Promise<void> {
-  await targetDb.transaction('rw', targetDb.workoutSessions, targetDb.exerciseSets, async () => {
-    await targetDb.exerciseSets.where('workoutSessionId').equals(sessionId).delete();
-    await targetDb.workoutSessions.delete(sessionId);
-  });
+  await moveToTrash(sessionId, targetDb);
 }
 
 export async function saveEditedSessionAndSets(
   session: WorkoutSession,
   sets: ExerciseSet[],
-  targetDb: GymTrackDatabase = db
+  targetDb: GymTrackDatabase = db,
+  original?: ExerciseSet[]
 ): Promise<void> {
   await targetDb.transaction('rw', targetDb.workoutSessions, targetDb.exerciseSets, async () => {
-    await targetDb.workoutSessions.put(session);
-    await targetDb.exerciseSets.where('workoutSessionId').equals(session.id).delete();
-    if (sets.length > 0) {
-      await targetDb.exerciseSets.bulkAdd(sets);
+    const current = await targetDb.workoutSessions.get(session.id);
+    const existing = await getSessionSets(session.id, targetDb);
+    const ids = new Set(sets.map(row => row.id));
+    if (current?.status !== 'completed' || session.status !== 'completed' ||
+        sets.some(row => row.workoutSessionId !== session.id) ||
+        existing.length !== sets.length || existing.some(row => !ids.has(row.id)) ||
+        (original && JSON.stringify(original) !== JSON.stringify(existing))) {
+      throw new Error('Запись уже изменилась');
     }
+    await targetDb.workoutSessions.put(session);
+    await targetDb.exerciseSets.bulkPut(sets);
   });
 }
 
@@ -1313,7 +1339,7 @@ export function buildHistoryCsv(
           durationMin,
           session.subjectiveRating ?? '',
           snap?.exerciseName ?? s.exerciseId,
-          snap?.equipmentVariantName ?? s.equipmentVariantId,
+          snap?.variantNames?.[s.equipmentVariantId] ?? snap?.equipmentVariantName ?? s.equipmentVariantId,
           s.setNumber,
           s.setType,
           s.side,

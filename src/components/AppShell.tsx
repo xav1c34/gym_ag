@@ -1,3 +1,4 @@
+import { elapsedSeconds } from '@/db/workoutSafety';
 import {
   Activity,
   BarChart3,
@@ -53,7 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const showFloatingWorkoutBar = Boolean(activeSession && route !== '/workout');
   const elapsedSec = activeSession
-    ? Math.max(0, Math.floor((nowMs - Date.parse(activeSession.startedAt)) / 1000))
+    ? elapsedSeconds(activeSession, nowMs)
     : 0;
   const completedSetsCount = activeSets.filter((s) => s.completed && s.setType === 'working').length;
   const timerRemaining = activeSession?.activeTimer
@@ -112,7 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {activeSession.templateSnapshot.name}
                 </p>
                 <p className="flex items-center gap-2 text-xs text-[var(--text-secondary)] tabular-nums">
-                  <span>{formatDurationCompact(elapsedSec)}</span>
+                  <span>{activeSession.pausedAtMs ? 'Пауза · ' : ''}{formatDurationCompact(elapsedSec)}</span>
                   <span>·</span>
                   <span>{completedSetsCount} подх.</span>
                   {activeSession.activeTimer && timerRemaining > 0 && (

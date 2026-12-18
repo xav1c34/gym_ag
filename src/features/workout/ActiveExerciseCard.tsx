@@ -1,3 +1,5 @@
+import { useMass } from '@/hooks/useMass';
+import { orderSets } from '@/utils/workout';
 import {
   AlertTriangle,
   Check,
@@ -40,7 +42,43 @@ import type { PlateauAnalysisResult } from '@/utils/plateau';
 import type { ProgressionRecommendation } from '@/utils/progression';
 import type { ExerciseRecordSummary } from '@/utils/records';
 import { formatNumber, parseLocalizedNumber } from '@/utils/validation';
-import { getLegPressBreakdown } from '@/utils/weight';
+import { convertLegPressWeightOnModeSwitch, getLegPressBreakdown } from '@/utils/weight';
+
+// During a long press, preview the repeated steps and commit once on release.
+function StepButton({ label, delta, preview, commit }: {
+  label: string;
+  delta: number;
+  preview: (delta: number) => void;
+  commit: (delta: number) => void;
+}) {
+  const count = React.useRef(0);
+  const timer = React.useRef<number | undefined>(undefined);
+  const cancel = () => window.clearTimeout(timer.current);
+  React.useEffect(() => cancel, []);
+  return <Button size="icon" variant="secondary" className="w-11 shrink-0 touch-none text-lg"
+    aria-label={label}
+    onContextMenu={e => e.preventDefault()}
+    onPointerDown={e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      count.current = 0;
+      const repeat = () => {
+        preview(++count.current * delta);
+        timer.current = window.setTimeout(repeat, 140);
+      };
+      timer.current = window.setTimeout(repeat, 420);
+    }}
+    onPointerCancel={() => {cancel(); count.current = 0; preview(0);}}
+    onLostPointerCapture={cancel}
+    onPointerUp={() => {
+      cancel();
+      if (count.current) commit(delta * count.current);
+    }}
+    onClick={e => {
+      if (e.detail === 0 || !count.current) commit(delta);
+      count.current = 0;
+    }}>{delta < 0 ? '−' : '+'}</Button>;
+}
 
 interface SetRowDraftProps {
   exerciseName: string;
@@ -52,6 +90,7 @@ interface SetRowDraftProps {
   onToggleComplete: (setItem: ExerciseSet) => void;
   onRemove: (setId: string) => void;
   canRemove: boolean;
+  focus: boolean;
 }
 
 function SetRow({
@@ -63,58 +102,60 @@ function SetRow({
   onUpdate,
   onToggleComplete,
   onRemove,
-  canRemove
+  canRemove, focus
 }: SetRowDraftProps) {
-  const [weightInput, setWeightInput] = React.useState(String(setItem.weight));
+  const mass = useMass();
+  const [weightInput, setWeightInput] = React.useState(String(mass.display(setItem.weight)));
   const [repsInput, setRepsInput] = React.useState(String(setItem.reps));
   const [showMeta, setShowMeta] = React.useState(false);
 
   React.useEffect(() => {
-    setWeightInput(String(setItem.weight));
-  }, [setItem.weight]);
+    setWeightInput(String(mass.display(setItem.weight)));
+  }, [setItem.weight, mass]);
 
   React.useEffect(() => {
     setRepsInput(String(setItem.reps));
   }, [setItem.reps]);
 
   const commitWeight = (raw: string) => {
-    const parsed = parseLocalizedNumber(raw);
-    if (parsed === null || parsed < 0) {
-      setWeightInput(String(setItem.weight));
+    const n = mass.parse(raw, setItem.weight);
+    const reference = setItem.weight || previousMatch?.weight || 0;
+    if (n === null || n < 0 || n > 2000 ||
+        (n !== setItem.weight && ((reference > 0 && n > reference * 2.5) || n >= 400) &&
+        !window.confirm('Проверьте вес · ' + mass.label(n) + '. Сохранить?'))) {
+      setWeightInput(String(mass.display(setItem.weight)));
       return;
     }
-    const clamped = Math.round(parsed * 100) / 100;
-    setWeightInput(String(clamped));
-    if (clamped !== setItem.weight) {
-      onUpdate(setItem.id, { weight: clamped });
-    }
+    setWeightInput(String(mass.display(n)));
+    if (n !== setItem.weight) onUpdate(setItem.id, {weight:n});
   };
 
+  const adjusted = (delta: number) => Math.min(2000, Math.max(0, Number((setItem.weight + delta).toFixed(8))));
   const adjustWeight = (delta: number) => {
-    const next = Math.max(0, Math.round((setItem.weight + delta) * 100) / 100);
-    setWeightInput(String(next));
-    onUpdate(setItem.id, { weight: next });
+    const next = adjusted(delta);
+    setWeightInput(String(mass.display(next)));
+    if (next !== setItem.weight) onUpdate(setItem.id, { weight: next });
   };
-
+  const previewWeight = (delta: number) => setWeightInput(String(mass.display(adjusted(delta))));
+  const previewReps = (delta: number) => setRepsInput(String(Math.max(1,Math.min(500, setItem.reps + delta))));
   const commitReps = (raw: string) => {
-    const parsed = parseLocalizedNumber(raw);
-    if (parsed === null || parsed < 0) {
+    const n = parseLocalizedNumber(raw);
+    if (!n || !Number.isInteger(n) || n < 1 || n > 500 ||
+      (n > Math.max(50, setItem.reps * 3) && !window.confirm('Проверьте количество повторений · ' + n + '. Сохранить?'))) {
       setRepsInput(String(setItem.reps));
       return;
     }
-    const intVal = Math.max(0, Math.round(parsed));
-    setRepsInput(String(intVal));
-    if (intVal !== setItem.reps) {
-      onUpdate(setItem.id, { reps: intVal });
-    }
+    setRepsInput(String(n));
+    if (n !== setItem.reps) onUpdate(setItem.id, {reps:n});
   };
 
+  const baseLabel = setItem.setType === 'warmup' ? 'Р' + setItem.setNumber : String(setItem.setNumber);
   const setLabel = unilateral
-    ? `${setItem.setNumber}${setItem.side === 'left' ? 'Л' : setItem.side === 'right' ? 'П' : ''}`
-    : String(setItem.setNumber);
+    ? `${baseLabel}${setItem.side === 'left' ? 'Л' : setItem.side === 'right' ? 'П' : ''}`
+    : baseLabel;
 
   const prevLabel = previousMatch
-    ? `${formatNumber(previousMatch.weight)}×${previousMatch.reps}`
+    ? `${formatNumber(mass.display(previousMatch.weight), 2)}×${previousMatch.reps}`
     : '—';
 
   const typeBadge =
@@ -122,7 +163,7 @@ function SetRow({
 
   return (
     <div
-      className={`rounded-2xl border p-2.5 transition-colors ${
+      className={`set-editor rounded-2xl border p-2.5 transition-colors ${
         setItem.completed
           ? 'border-[var(--accent)]/45 bg-[var(--accent-muted)]/60'
           : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
@@ -163,7 +204,7 @@ function SetRow({
             <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
           </button>
 
-          <button
+          {!focus && <button
             type="button"
             aria-label={`Отметить выполненным подход ${setLabel}, ${exerciseName}`}
             aria-pressed={setItem.completed}
@@ -175,42 +216,29 @@ function SetRow({
             }`}
           >
             <Check className="h-5 w-5" aria-hidden="true" />
-          </button>
+          </button>}
         </div>
       </div>
 
       {/* Inputs row: Weight (+/-) | Reps | RIR */}
-      <div className="grid grid-cols-2 min-[425px]:grid-cols-[minmax(0,1.8fr)_minmax(56px,0.65fr)_minmax(56px,0.65fr)] gap-1.5">
-        <div className="col-span-2 min-[425px]:col-span-1 min-w-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_65px] gap-1.5">
+        <div className="col-span-2 min-w-0">
           <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
-            Вес (кг)
+            Вес ({mass.unit})
           </label>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label={`Уменьшить вес подхода ${setLabel} на ${step} кг, ${exerciseName}`}
-              onClick={() => adjustWeight(-step)}
-              className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-base font-bold text-[var(--text-primary)] cursor-pointer"
-            >
-              −
-            </button>
+            <StepButton label={`Уменьшить вес подхода ${setLabel} на ${mass.label(step)}, ${exerciseName}`} delta={-step} preview={previewWeight} commit={adjustWeight} />
             <input
               type="text"
               inputMode="decimal"
-              aria-label={`Вес (кг), подход ${setLabel}, ${exerciseName}`}
+              aria-label={`Вес (${mass.unit}), подход ${setLabel}, ${exerciseName}`}
               value={weightInput}
+              onFocus={e => e.currentTarget.select()}
               onChange={(e) => setWeightInput(e.target.value)}
               onBlur={() => commitWeight(weightInput)}
               className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 text-center font-semibold tabular-nums"
             />
-            <button
-              type="button"
-              aria-label={`Увеличить вес подхода ${setLabel} на ${step} кг, ${exerciseName}`}
-              onClick={() => adjustWeight(step)}
-              className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-base font-bold text-[var(--text-primary)] cursor-pointer"
-            >
-              +
-            </button>
+            <StepButton label={`Увеличить вес подхода ${setLabel} на ${mass.label(step)}, ${exerciseName}`} delta={step} preview={previewWeight} commit={adjustWeight} />
           </div>
         </div>
 
@@ -218,15 +246,18 @@ function SetRow({
           <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
             Повт.
           </label>
-          <input
-            type="text"
-            inputMode="numeric"
-            aria-label={`Повторения, подход ${setLabel}, ${exerciseName}`}
-            value={repsInput}
-            onChange={(e) => setRepsInput(e.target.value)}
-            onBlur={() => commitReps(repsInput)}
-            className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 text-center font-semibold tabular-nums"
-          />
+          <div className="flex items-center gap-1">
+            <StepButton label="Уменьшить повторы" delta={-1} preview={previewReps}
+              commit={delta => commitReps(String(Math.max(1,setItem.reps + delta)))} />
+            <input type="text" inputMode="numeric"
+              aria-label={`Повторения, подход ${setLabel}, ${exerciseName}`}
+              onFocus={e => e.currentTarget.select()}
+              value={repsInput} onChange={(e) => setRepsInput(e.target.value)}
+              onBlur={() => commitReps(repsInput)}
+              className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-center font-semibold tabular-nums" />
+            <StepButton label="Добавить повтор" delta={1} preview={previewReps}
+              commit={delta => commitReps(String(setItem.reps + delta))} />
+          </div>
         </div>
 
         <div className="min-w-0">
@@ -253,19 +284,31 @@ function SetRow({
         </div>
       </div>
 
+      <div className="mt-2 grid grid-cols-5 gap-1" role="group" aria-label="Быстрый выбор RIR">
+        {[0,1,2,3,4].map(n => <Button key={n} size="sm" className="min-w-0 px-0"
+          aria-pressed={setItem.rir === n} variant={setItem.rir === n ? 'primary' : 'secondary'}
+          onClick={() => onUpdate(setItem.id, {rir: setItem.rir === n ? null : n})}>
+          {n}
+        </Button>)}
+      </div>
+      {focus && <Button className="mt-3 w-full" size="lg" variant={setItem.completed ? 'secondary' : 'primary'}
+        onClick={() => onToggleComplete(setItem)}>
+        {setItem.completed ? 'Снять отметку' : 'Записать ' + mass.label(setItem.weight) + ' × ' + setItem.reps}
+      </Button>}
+
       {setItem.weightMode === 'plates_only' && (
         <p className="mt-1.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
-          Суммарно с платформой ({formatNumber(setItem.equipmentBaseWeight)} кг):{' '}
+          Суммарно с платформой ({mass.label(setItem.equipmentBaseWeight)}):{' '}
           <strong className="text-[var(--text-primary)]">
-            {formatNumber(setItem.weight + setItem.equipmentBaseWeight)} кг
+            {mass.label(setItem.weight + setItem.equipmentBaseWeight)}
           </strong>
         </p>
       )}
       {setItem.weightMode === 'total_with_platform' && (
         <p className="mt-1.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
-          Вес блинов (без платформы {formatNumber(setItem.equipmentBaseWeight)} кг):{' '}
+          Вес блинов (без платформы {mass.label(setItem.equipmentBaseWeight)}):{' '}
           <strong className="text-[var(--text-primary)]">
-            {formatNumber(Math.max(0, setItem.weight - setItem.equipmentBaseWeight))} кг
+            {mass.label(Math.max(0, setItem.weight - setItem.equipmentBaseWeight))}
           </strong>
         </p>
       )}
@@ -340,6 +383,8 @@ function SetRow({
 }
 
 interface ActiveExerciseCardProps {
+  focusedId?: string;
+  onBusy: () => void;
   exerciseSnapshot: SessionExerciseSnapshot;
   libraryExercise?: Exercise;
   allExercises: Exercise[];
@@ -371,6 +416,7 @@ interface ActiveExerciseCardProps {
 }
 
 export function ActiveExerciseCard({
+  focusedId, onBusy,
   exerciseSnapshot,
   libraryExercise,
   allExercises,
@@ -394,6 +440,7 @@ export function ActiveExerciseCard({
   onReplaceExercise,
   onUpdateLegPressSetup
 }: ActiveExerciseCardProps) {
+  const mass = useMass();
   const aiConfig = useAppStore((s) => s.aiConfig);
   const hasAiEnabled = useAppStore((s) => s.hasAiEnabled);
 
@@ -402,6 +449,7 @@ export function ActiveExerciseCard({
   const [showCustomReplaceModal, setShowCustomReplaceModal] = React.useState(false);
   const [customReplaceInitialName, setCustomReplaceInitialName] = React.useState('');
   const [showLegPressSettings, setShowLegPressSettings] = React.useState(false);
+  const [noteDraft, setNoteDraft] = React.useState<string | null>(null);
   const [showNotesEditor, setShowNotesEditor] = React.useState(false);
   const [replaceSearch, setReplaceSearch] = React.useState('');
   const [aiSwapReason, setAiSwapReason] = React.useState('');
@@ -413,7 +461,7 @@ export function ActiveExerciseCard({
     exerciseSnapshot.legPressMeta ?? {}
   );
   const [lpPlatformStr, setLpPlatformStr] = React.useState(
-    String(exerciseSnapshot.equipmentBaseWeight)
+    String(mass.display(exerciseSnapshot.equipmentBaseWeight))
   );
   const [lpMode, setLpMode] = React.useState<WeightMode>(exerciseSnapshot.weightMode);
   const [lpVariantId, setLpVariantId] = React.useState(exerciseSnapshot.equipmentVariantId);
@@ -423,17 +471,14 @@ export function ActiveExerciseCard({
 
   React.useEffect(() => {
     setLpMeta(exerciseSnapshot.legPressMeta ?? {});
-    setLpPlatformStr(String(exerciseSnapshot.equipmentBaseWeight));
+    setLpPlatformStr(String(mass.display(exerciseSnapshot.equipmentBaseWeight)));
     setLpMode(exerciseSnapshot.weightMode);
     setLpVariantId(exerciseSnapshot.equipmentVariantId);
     setLpVariantName(exerciseSnapshot.equipmentVariantName);
-  }, [exerciseSnapshot]);
+  }, [exerciseSnapshot, mass]);
 
-  const orderedSets = sets.toSorted((a, b) => {
-    if (a.setNumber !== b.setNumber) return a.setNumber - b.setNumber;
-    const orderSide = { bilateral: 0, left: 1, right: 2 };
-    return orderSide[a.side] - orderSide[b.side];
-  });
+  const orderedSets = orderSets(sets);
+  const visibleSets = focusedId ? orderedSets.filter(s => s.id === focusedId) : orderedSets;
 
   const lastWorkingWeight = previousSets
     .filter((s) => s.setType === 'working' && s.completed)
@@ -444,13 +489,13 @@ export function ActiveExerciseCard({
     exerciseSnapshot.weightMode === 'plates_only' ||
     exerciseSnapshot.weightMode === 'total_with_platform';
 
-  const latestWorkingSet = orderedSets.find((s) => s.setType === 'working') ?? orderedSets[0];
+  const latestWorkingSet = visibleSets.find(s => !s.completed && s.setType === 'working') ?? visibleSets[0];
   const lpBreakdown =
     isLegPress && latestWorkingSet
       ? getLegPressBreakdown(
           latestWorkingSet.weight,
-          exerciseSnapshot.weightMode,
-          exerciseSnapshot.equipmentBaseWeight
+          latestWorkingSet.weightMode,
+          latestWorkingSet.equipmentBaseWeight
         )
       : null;
 
@@ -464,7 +509,7 @@ export function ActiveExerciseCard({
   );
 
   return (
-    <Card className={exerciseSnapshot.skipped ? 'opacity-65' : ''}>
+    <Card className={exerciseSnapshot.skipped ? 'opacity-65' : focusedId ? 'focus-card p-2.5' : ''}>
       {/* Exercise header */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
@@ -482,7 +527,7 @@ export function ActiveExerciseCard({
             <strong className="text-[var(--text-primary)]">
               {exerciseSnapshot.minReps}–{exerciseSnapshot.maxReps}
             </strong>{' '}
-            · Отдых {exerciseSnapshot.restSeconds}с · {EQUIPMENT_LABELS[exerciseSnapshot.equipment]}
+            {exerciseSnapshot.targetRir != null && <>· RIR {exerciseSnapshot.targetRir} </>}· Отдых {exerciseSnapshot.restSeconds}с · {EQUIPMENT_LABELS[exerciseSnapshot.equipment]}
           </p>
         </div>
 
@@ -498,13 +543,17 @@ export function ActiveExerciseCard({
         </div>
       </div>
 
+      {focusedId && <div className="focus-hint mt-1 flex items-center justify-between gap-1">
+        <p className="text-xs text-[var(--accent-text)]">{progression.status === 'insufficient_data' ? 'Первое выполнение' : progression.headline}</p>
+        <Button size="sm" variant="secondary" onClick={onBusy}>{exerciseSnapshot.deferred ? 'Вернуть' : 'Занято'}</Button>
+      </div>}
       {/* Reference metrics: Last weight | Recommended weight | PR */}
-      {!exerciseSnapshot.skipped && (
+      {!focusedId && !exerciseSnapshot.skipped && (
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <div className="rounded-xl bg-[var(--bg-secondary)] px-3 py-2 text-xs">
             <span className="block text-[11px] text-[var(--text-secondary)]">Прошлый вес</span>
             <span className="font-semibold text-[var(--text-primary)] tabular-nums">
-              {lastWorkingWeight > 0 ? `${formatNumber(lastWorkingWeight)} кг` : 'Нет данных'}
+              {lastWorkingWeight > 0 ? `${mass.label(lastWorkingWeight)}` : 'Нет данных'}
             </span>
           </div>
 
@@ -534,7 +583,7 @@ export function ActiveExerciseCard({
             </span>
             <span className="font-semibold text-[var(--text-primary)] tabular-nums">
               {recordSummary?.maxWeight
-                ? `${formatNumber(recordSummary.maxWeight.weight)} кг × ${recordSummary.maxWeight.reps}`
+                ? `${mass.label(recordSummary.maxWeight.weight)} × ${recordSummary.maxWeight.reps}`
                 : 'Пока не установлен'}
             </span>
           </div>
@@ -542,11 +591,11 @@ export function ActiveExerciseCard({
       )}
 
       {/* Progression rationale & plateau alert */}
-      {!exerciseSnapshot.skipped && progression.status !== 'insufficient_data' && (
+      {!focusedId && !exerciseSnapshot.skipped && progression.status !== 'insufficient_data' && (
         <p className="mt-2 text-xs text-[var(--text-secondary)]">{progression.reason}</p>
       )}
 
-      {!exerciseSnapshot.skipped && plateau.plateauDetected && (
+      {!focusedId && !exerciseSnapshot.skipped && plateau.plateauDetected && (
         <div className="mt-2.5 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-muted)] p-3 text-xs">
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
@@ -567,7 +616,7 @@ export function ActiveExerciseCard({
 
       {/* Special Leg Press mode & setup panel */}
       {!exerciseSnapshot.skipped && isLegPress && (
-        <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
+        <div className="platform-setup mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="font-semibold text-[var(--text-primary)]">
@@ -575,9 +624,9 @@ export function ActiveExerciseCard({
               </span>
               {lpBreakdown && (
                 <p className="mt-0.5 text-[var(--text-secondary)] tabular-nums">
-                  Блины: <strong>{formatNumber(lpBreakdown.platesKg)} кг</strong> · Платформа:{' '}
-                  <strong>{formatNumber(lpBreakdown.platformKg)} кг</strong> · Итого:{' '}
-                  <strong className="text-[var(--accent-text)]">{formatNumber(lpBreakdown.totalKg)} кг</strong>
+                  Блины: <strong>{mass.label(lpBreakdown.platesKg)}</strong> · Платформа:{' '}
+                  <strong>{mass.label(lpBreakdown.platformKg)}</strong> · Итого:{' '}
+                  <strong className="text-[var(--accent-text)]">{mass.label(lpBreakdown.totalKg)}</strong>
                 </p>
               )}
             </div>
@@ -607,7 +656,7 @@ export function ActiveExerciseCard({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
-                    Вес пустой платформы (кг)
+                    Вес пустой платформы ({mass.unit})
                   </label>
                   <Input
                     type="text"
@@ -630,7 +679,7 @@ export function ActiveExerciseCard({
                       if (chosen) {
                         setLpVariantId(chosen.id);
                         setLpVariantName(chosen.name);
-                        setLpPlatformStr(String(chosen.baseWeight));
+                        setLpPlatformStr(String(mass.display(chosen.baseWeight)));
                         setLpMode(chosen.defaultWeightMode);
                         setLpMeta(chosen.legPressMeta ?? {});
                       }
@@ -638,7 +687,7 @@ export function ActiveExerciseCard({
                   >
                     {equipmentVariants.map((v) => (
                       <option key={v.id} value={v.id}>
-                        {v.name} ({formatNumber(v.baseWeight)} кг)
+                        {v.name} ({mass.label(v.baseWeight)})
                       </option>
                     ))}
                   </Select>
@@ -702,7 +751,17 @@ export function ActiveExerciseCard({
                   size="sm"
                   variant="primary"
                   onClick={() => {
-                    const parsedBase = Math.max(0, parseLocalizedNumber(lpPlatformStr) ?? 0);
+                    const parsedBase = mass.parse(lpPlatformStr, exerciseSnapshot.equipmentBaseWeight);
+                    if (parsedBase === null || parsedBase < 0 || parsedBase > 500) {
+                      window.alert('Проверьте массу платформы');
+                      return;
+                    }
+                    const preview = sets.filter(row => !row.completed).map(row => {
+                      const next = convertLegPressWeightOnModeSwitch(row.weight, row.weightMode, lpMode,
+                        row.weightMode === 'plates_only' ? row.equipmentBaseWeight : parsedBase);
+                      return mass.label(row.weight) + ' → ' + mass.label(next);
+                    });
+                    if (!window.confirm('Изменятся только незавершённые подходы. Выполненные сохранят исходный вес и тренажёр. ' + preview.join(' · '))) return;
                     onUpdateLegPressSetup({
                       weightMode: lpMode,
                       equipmentBaseWeight: parsedBase,
@@ -723,8 +782,8 @@ export function ActiveExerciseCard({
 
       {/* Sets list */}
       {!exerciseSnapshot.skipped && (
-        <div className="mt-3 space-y-2">
-          {orderedSets.map((setItem) => {
+        <div className="set-list mt-1 space-y-2">
+          {visibleSets.map((setItem) => {
             const prevMatch =
               previousSets.find(
                 (p) => p.setNumber === setItem.setNumber && p.side === setItem.side
@@ -733,9 +792,10 @@ export function ActiveExerciseCard({
             return (
               <SetRow
                 key={setItem.id}
+                focus={!!focusedId}
                 exerciseName={exerciseSnapshot.exerciseName}
                 setItem={setItem}
-                previousMatch={prevMatch}
+                previousMatch={setItem.setType === 'working' ? prevMatch : undefined}
                 step={exerciseSnapshot.weightIncrement || 2.5}
                 unilateral={exerciseSnapshot.unilateral}
                 onUpdate={onUpdateSet}
@@ -777,8 +837,13 @@ export function ActiveExerciseCard({
               Заметка к упражнению
             </label>
             <Textarea
-              value={exerciseSnapshot.notes}
-              onChange={(e) => onUpdateNotes(e.target.value)}
+              value={noteDraft ?? exerciseSnapshot.notes}
+              onChange={event => {
+                const text = event.target.value;
+                setNoteDraft(text);
+                onUpdateNotes(text);
+              }}
+              onBlur={() => setNoteDraft(null)}
               placeholder="Настройки скамьи, ощущения, техника..."
             />
           </div>
@@ -812,7 +877,10 @@ export function ActiveExerciseCard({
           Заметка / отдых
         </Button>
 
-        <Button variant="ghost" size="sm" onClick={() => setShowReplaceModal(true)}>
+        {!focusedId && !exerciseSnapshot.skipped && <Button size="sm" variant="secondary" onClick={onBusy}>
+          {exerciseSnapshot.deferred ? 'Вернуть в очередь' : 'Занято'}
+        </Button>}
+        <Button id={'replace-' + exerciseSnapshot.id} variant="ghost" size="sm" onClick={() => setShowReplaceModal(true)}>
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           Заменить
         </Button>
@@ -837,7 +905,7 @@ export function ActiveExerciseCard({
         open={showInfo}
         onClose={() => setShowInfo(false)}
         title={exerciseSnapshot.exerciseName}
-        description={`${EQUIPMENT_LABELS[exerciseSnapshot.equipment]} · шаг ${formatNumber(exerciseSnapshot.weightIncrement)} кг`}
+        description={`${EQUIPMENT_LABELS[exerciseSnapshot.equipment]} · шаг ${mass.label(exerciseSnapshot.weightIncrement)}`}
       >
         <div className="space-y-4 text-sm">
           <div>
@@ -943,7 +1011,7 @@ export function ActiveExerciseCard({
                       </div>
                       {sug.suggestedWeightKg !== null && sug.suggestedWeightKg > 0 && (
                         <Badge variant="accent" className="shrink-0 tabular-nums">
-                          ~{formatNumber(sug.suggestedWeightKg)} кг
+                          ~{mass.label(sug.suggestedWeightKg)}
                         </Badge>
                       )}
                     </button>

@@ -1,3 +1,4 @@
+import { useMass } from '@/hooks/useMass';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowRight,
@@ -38,9 +39,9 @@ import {
 } from '@/utils/date';
 import { countTemplateWorkingSets, estimateTemplateDurationMinutes } from '@/utils/metrics';
 import { computePersonalRecords, getRecentPersonalRecordsList } from '@/utils/records';
-import { formatNumber } from '@/utils/validation';
 
 export function HomePage() {
+  const mass = useMass();
   const settings = useAppStore((s) => s.settings);
   const activeSession = useAppStore((s) => s.activeSession);
   const setActiveSession = useAppStore((s) => s.setActiveSession);
@@ -103,8 +104,8 @@ export function HomePage() {
 
   const recentPrs = React.useMemo(() => {
     const recordsMap = computePersonalRecords(completedSessions, allSets, exercises);
-    return getRecentPersonalRecordsList(recordsMap, 4);
-  }, [completedSessions, allSets, exercises]);
+    return getRecentPersonalRecordsList(recordsMap, 4, mass.label);
+  }, [completedSessions, allSets, exercises, mass]);
 
   const latestWeightEntry = React.useMemo(
     () => measurements.find((m) => m.bodyWeight !== null),
@@ -493,7 +494,7 @@ export function HomePage() {
           {latestWeightEntry && latestWeightEntry.bodyWeight !== null ? (
             <div>
               <p className="text-2xl font-bold tabular-nums text-[var(--text-primary)]">
-                {formatNumber(latestWeightEntry.bodyWeight)} кг
+                {mass.label(latestWeightEntry.bodyWeight)}
               </p>
               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 От {formatRussianDate(latestWeightEntry.date, 'd MMM yyyy')}
@@ -502,7 +503,7 @@ export function HomePage() {
           ) : settings?.userProfile.weightKg ? (
             <div>
               <p className="text-2xl font-bold tabular-nums text-[var(--text-primary)]">
-                {formatNumber(settings.userProfile.weightKg)} кг
+                {mass.label(settings.userProfile.weightKg)}
               </p>
               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">Из профиля</p>
             </div>
